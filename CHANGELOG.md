@@ -9,6 +9,9 @@ Version History
     share a fat binary with the RDNA WMMA kernels. Disable with
     `-DOIDN_HIP_GFX950=OFF`. ROCm versions that do not accept
     `--offload-arch=gfx950` skip these kernels.
+-   Added AMD CDNA 2 (gfx90a, Instinct MI200 series) and CDNA 3 (gfx942,
+    Instinct MI300 series) support to the HIP device, using the same MFMA
+    convolution kernels as gfx950.
 
 ### Changes in v2.5.1:
 

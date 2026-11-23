@@ -21,39 +21,51 @@ list(APPEND CMAKE_MODULE_PATH ${OIDN_ROOT_SOURCE_DIR}/cmake)
 # Common
 include(oidn_common_external)
 
-# Set the GPU targets: RDNA2, RDNA3, RDNA4, and CDNA4 (gfx950) when the compiler
-# accepts it. gfx950 cannot share a translation unit with the RDNA WMMA/DL
-# sources: those kernels are wave32 and use RDNA matrix instructions, while the
-# CDNA MFMA kernels are wave64. The conv sources below opt out per file.
+# Set the GPU targets: RDNA2, RDNA3, RDNA4, and CDNA2/3/4 (gfx90a, gfx942, gfx950)
+# when the compiler accepts them. The CDNA targets cannot share a translation unit
+# with the RDNA WMMA/DL sources: those kernels are wave32 and use RDNA matrix
+# instructions, while the CDNA MFMA kernels are wave64. The conv sources below opt
+# out per file.
 # FIXME: Older versions of the HIP runtime have a bug which may cause a crash if the kernels are
 # not compiled for all targets detected in the system (it seems mostly APUs/integrated GPUs).
 # As a workaround, we compile for more targets then we actually support to avoid this crash.
 set(OIDN_HIP_RDNA_TARGETS "gfx902,gfx909,gfx90c,gfx1030,gfx1031,gfx1032,gfx1033,gfx1034,gfx1035,gfx1036,gfx1100,gfx1101,gfx1102,gfx1103,gfx1150,gfx1151,gfx1152,gfx1200,gfx1201")
+set(OIDN_HIP_CDNA_TARGETS gfx90a gfx942 gfx950)
 option(OIDN_HIP_GFX950 "Build HIP kernels for CDNA4 gfx950 (Instinct MI350)." ON)
 if(NOT OIDN_HIP_TARGETS)
   set(OIDN_HIP_TARGETS "${OIDN_HIP_RDNA_TARGETS}")
-  if(OIDN_HIP_GFX950)
-    set(_oidn_gfx950_probe "${CMAKE_CURRENT_BINARY_DIR}/oidn_gfx950_probe.hip")
-    file(WRITE "${_oidn_gfx950_probe}" "__global__ void oidn_gfx950_probe() {}\n")
+  set(_oidn_cdna_probe "${CMAKE_CURRENT_BINARY_DIR}/oidn_cdna_probe.hip")
+  file(WRITE "${_oidn_cdna_probe}" "__global__ void oidn_cdna_probe() {}\n")
+  foreach(_oidn_cdna_target IN LISTS OIDN_HIP_CDNA_TARGETS)
+    if(_oidn_cdna_target STREQUAL "gfx950" AND NOT OIDN_HIP_GFX950)
+      continue()
+    endif()
     execute_process(
-      COMMAND "${CMAKE_CXX_COMPILER}" -x hip --offload-arch=gfx950 --cuda-device-only
-              -c "${_oidn_gfx950_probe}" -o "${CMAKE_CURRENT_BINARY_DIR}/oidn_gfx950_probe.o"
-      RESULT_VARIABLE _oidn_gfx950_probe_result
+      COMMAND "${CMAKE_CXX_COMPILER}" -x hip --offload-arch=${_oidn_cdna_target} --cuda-device-only
+              -c "${_oidn_cdna_probe}" -o "${CMAKE_CURRENT_BINARY_DIR}/oidn_cdna_probe.o"
+      RESULT_VARIABLE _oidn_cdna_probe_result
       OUTPUT_QUIET ERROR_QUIET
     )
-    if(_oidn_gfx950_probe_result EQUAL 0)
-      string(APPEND OIDN_HIP_TARGETS ",gfx950")
+    if(_oidn_cdna_probe_result EQUAL 0)
+      string(APPEND OIDN_HIP_TARGETS ",${_oidn_cdna_target}")
     else()
-      message(STATUS "HIP compiler does not accept gfx950; CDNA4 kernels will not be built")
+      message(STATUS "HIP compiler does not accept ${_oidn_cdna_target}; its kernels will not be built")
     endif()
-  endif()
+  endforeach()
 endif()
 set(GPU_TARGETS "${OIDN_HIP_TARGETS}" CACHE INTERNAL "")
 set(AMDGPU_TARGETS ${GPU_TARGETS} CACHE INTERNAL "")
-if(OIDN_HIP_TARGETS MATCHES "(^|,)gfx950(,|$)")
-  set(OIDN_HIP_GFX950_ENABLED ON)
+string(REPLACE "," ";" _oidn_hip_target_list "${OIDN_HIP_TARGETS}")
+set(_oidn_hip_mfma_targets)
+foreach(_oidn_hip_target IN LISTS _oidn_hip_target_list)
+  if(_oidn_hip_target IN_LIST OIDN_HIP_CDNA_TARGETS)
+    list(APPEND _oidn_hip_mfma_targets ${_oidn_hip_target})
+  endif()
+endforeach()
+if(_oidn_hip_mfma_targets)
+  set(OIDN_HIP_MFMA_ENABLED ON)
 else()
-  set(OIDN_HIP_GFX950_ENABLED OFF)
+  set(OIDN_HIP_MFMA_ENABLED OFF)
 endif()
 
 # Enable parallel Clang jobs per source file: Clang generates code for each GPU
@@ -86,7 +98,7 @@ set(OIDN_HIP_SOURCES
   hip_external_semaphore.cpp
   hip_module.cpp
 )
-if(OIDN_HIP_GFX950_ENABLED)
+if(OIDN_HIP_MFMA_ENABLED)
   list(APPEND OIDN_HIP_SOURCES ck_conv_mfma.cpp)
 endif()
 
@@ -125,25 +137,28 @@ target_compile_definitions(OpenImageDenoise_device_hip PRIVATE
   CK_USE_OCP_FP8
 )
 # DL/WMMA switches select RDNA kernels inside Composable Kernel. Keep them off
-# the gfx950 MFMA translation unit, which uses the XDL implementation instead.
+# the CDNA MFMA translation unit, which uses the XDL implementation instead.
 set_source_files_properties(ck_conv_dl.cpp ck_conv_wmma.cpp PROPERTIES
   COMPILE_DEFINITIONS "DL_KERNELS;CK_USE_WMMA"
 )
-if(OIDN_HIP_GFX950_ENABLED)
-  target_compile_definitions(OpenImageDenoise_device_hip PRIVATE OIDN_HIP_GFX950)
+if(OIDN_HIP_MFMA_ENABLED)
+  target_compile_definitions(OpenImageDenoise_device_hip PRIVATE OIDN_HIP_MFMA)
+  foreach(_oidn_hip_target IN LISTS _oidn_hip_mfma_targets)
+    string(TOUPPER "${_oidn_hip_target}" _oidn_hip_target_upper)
+    target_compile_definitions(OpenImageDenoise_device_hip PRIVATE OIDN_HIP_${_oidn_hip_target_upper})
+  endforeach()
 endif()
 
-# WMMA kernels are wave32. Drop gfx950 from that translation unit, and compile
-# the MFMA kernels for gfx950 only. --no-offload-arch is applied per source so
-# it comes after the hip::device --offload-arch list.
-string(REPLACE "," ";" _oidn_hip_target_list "${OIDN_HIP_TARGETS}")
+# WMMA kernels are wave32. Drop the CDNA targets from the RDNA translation units,
+# and compile the MFMA kernels for the CDNA targets only. --no-offload-arch is
+# applied per source so it comes after the hip::device --offload-arch list.
 set(_oidn_wmma_flags -mcumode -mno-wavefrontsize64)
 set(_oidn_dl_flags)
 set(_oidn_mfma_flags -mwavefrontsize64)
 foreach(_oidn_hip_target IN LISTS _oidn_hip_target_list)
-  if(_oidn_hip_target STREQUAL "gfx950")
-    list(APPEND _oidn_wmma_flags "--no-offload-arch=gfx950")
-    list(APPEND _oidn_dl_flags "--no-offload-arch=gfx950")
+  if(_oidn_hip_target IN_LIST OIDN_HIP_CDNA_TARGETS)
+    list(APPEND _oidn_wmma_flags "--no-offload-arch=${_oidn_hip_target}")
+    list(APPEND _oidn_dl_flags "--no-offload-arch=${_oidn_hip_target}")
   else()
     list(APPEND _oidn_mfma_flags "--no-offload-arch=${_oidn_hip_target}")
   endif()
@@ -153,7 +168,7 @@ set_source_files_properties(ck_conv_wmma.cpp PROPERTIES COMPILE_OPTIONS "${_oidn
 if(_oidn_dl_flags)
   set_source_files_properties(ck_conv_dl.cpp PROPERTIES COMPILE_OPTIONS "${_oidn_dl_flags}")
 endif()
-if(OIDN_HIP_GFX950_ENABLED)
+if(OIDN_HIP_MFMA_ENABLED)
   set_source_files_properties(ck_conv_mfma.cpp PROPERTIES COMPILE_OPTIONS "${_oidn_mfma_flags}")
 endif()
 

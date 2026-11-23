@@ -3,11 +3,16 @@
 
 #include "hip_conv.h"
 
-// This translation unit is compiled only for gfx950 (wave64). ROCm 7's warpSize
-// is not a constant expression, so Composable Kernel's ck::get_warp_size() cannot
-// be used from constexpr code. The variable is declared by the HIP headers; the
-// macro then makes ck::get_warp_size() a constexpr 64. RDNA sources do not do this.
+// This translation unit is compiled only for the CDNA targets (gfx90a, gfx942,
+// gfx950), which are all wave64. ROCm 7's warpSize is not a constant expression,
+// so Composable Kernel's ck::get_warp_size() cannot be used from constexpr code.
+// The variable is declared by the HIP headers; the macro then makes
+// ck::get_warp_size() a constexpr 64. RDNA sources do not do this.
 #include <hip/hip_runtime.h>
+#if defined(__HIP_DEVICE_COMPILE__) && \
+    !(defined(__gfx90a__) || defined(__gfx942__) || defined(__gfx950__))
+  #error "MFMA convolutions must be compiled only for wave64 CDNA targets"
+#endif
 #define warpSize 64
 
 #include "ck_conv.h"
@@ -15,8 +20,10 @@
 
 OIDN_NAMESPACE_BEGIN
 
-  // CDNA4 (gfx950) convolution. The tile is the double-rate MFMA instance from
-  // Composable Kernel's grouped-conv example, which is the one marked for gfx950.
+  // CDNA convolution. The tile is the double-rate MFMA instance from Composable
+  // Kernel's grouped-conv example, which is the one marked for gfx950. On gfx90a
+  // and gfx942 Composable Kernel builds the same tile from the single-rate
+  // 32x32x8 f16 MFMA instruction.
   template<
     typename T,
     typename AccumT,
