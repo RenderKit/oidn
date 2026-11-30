@@ -6,7 +6,6 @@
 // This translation unit is compiled only for the CDNA targets (gfx90a, gfx942,
 // gfx950), which are all wave64. The RDNA sources are wave32 and compiled
 // separately.
-#include <hip/hip_runtime.h>
 #if defined(__HIP_DEVICE_COMPILE__) && \
     !(defined(__gfx90a__) || defined(__gfx942__) || defined(__gfx950__))
   #error "MFMA convolutions must be compiled only for wave64 CDNA targets"
