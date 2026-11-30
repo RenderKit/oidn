@@ -12,6 +12,9 @@ Version History
 -   Added AMD CDNA 2 (gfx90a, Instinct MI200 series) and CDNA 3 (gfx942,
     Instinct MI300 series) support to the HIP device, using the same MFMA
     convolution kernels as gfx950.
+-   Fixed incorrect and nondeterministic output of the HIP device on AMD RDNA 3
+    and RDNA 3.5 GPUs, caused by a synchronization bug in the bundled Composable
+    Kernel, which was updated to rocm-7.2.4
 
 ### Changes in v2.5.1:
 

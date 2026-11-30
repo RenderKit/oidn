@@ -4,16 +4,13 @@
 #include "hip_conv.h"
 
 // This translation unit is compiled only for the CDNA targets (gfx90a, gfx942,
-// gfx950), which are all wave64. ROCm 7's warpSize is not a constant expression,
-// so Composable Kernel's ck::get_warp_size() cannot be used from constexpr code.
-// The variable is declared by the HIP headers; the macro then makes
-// ck::get_warp_size() a constexpr 64. RDNA sources do not do this.
+// gfx950), which are all wave64. The RDNA sources are wave32 and compiled
+// separately.
 #include <hip/hip_runtime.h>
 #if defined(__HIP_DEVICE_COMPILE__) && \
     !(defined(__gfx90a__) || defined(__gfx942__) || defined(__gfx950__))
   #error "MFMA convolutions must be compiled only for wave64 CDNA targets"
 #endif
-#define warpSize 64
 
 #include "ck_conv.h"
 #include "ck/tensor_operation/gpu/device/impl/device_grouped_conv_fwd_multiple_abd_xdl_cshuffle.hpp"
