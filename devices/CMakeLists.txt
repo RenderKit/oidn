@@ -136,6 +136,7 @@ if(OIDN_DEVICE_HIP)
     PATH_SUFFIXES
       bin
       llvm/bin
+      lib/llvm/bin
     NO_DEFAULT_PATH
     REQUIRED
     DOC
