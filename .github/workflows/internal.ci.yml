@@ -467,7 +467,7 @@ jobs:
       artifact-path: test.log
       artifact-on-failure: true
       cmd: |
-        export OIDN_SDE_DIR_LINUX=$STORAGE_PATH/packages/apps/sde/lin
+        export OIDN_SDE_DIR_LINUX=$CI_TOOLS_SDE
         scripts/test.py --device cpu --arch sse4 --minimal --log test.log
 
   test-rockylinux8-avx2:
