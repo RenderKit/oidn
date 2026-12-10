@@ -54,7 +54,8 @@ vendors:
 -   NVIDIA GPUs with Turing, Ampere, Ada Lovelace, Hopper, and Blackwell
     architectures
 
--   AMD GPUs with RDNA 2, RDNA 3, RDNA 3.5, and RDNA 4 architectures
+-   AMD GPUs with RDNA 2, RDNA 3, RDNA 3.5, and RDNA 4 architectures, and CDNA 2,
+    CDNA 3, and CDNA 4 (Instinct MI200, MI300, and MI350 series)
 
 -   Apple silicon GPUs (M1 and newer)
 

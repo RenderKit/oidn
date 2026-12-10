@@ -63,7 +63,8 @@ different vendors:
   - NVIDIA GPUs with Turing, Ampere, Ada Lovelace, Hopper, and Blackwell
     architectures
 
-  - AMD GPUs with RDNA 2, RDNA 3, RDNA 3.5, and RDNA 4 architectures
+  - AMD GPUs with RDNA 2, RDNA 3, RDNA 3.5, and RDNA 4 architectures, and CDNA 2,
+    CDNA 3, and CDNA 4 (Instinct MI200, MI300, and MI350 series)
 
   - Apple silicon GPUs (M1 and newer)
 
@@ -410,6 +411,13 @@ CMake:
 
   - `OIDN_DEVICE_HIP`: Enable HIP device support for AMD GPUs (OFF by
     default).
+
+  - `OIDN_HIP_GFX950`: Build CDNA 4 (gfx950, Instinct MI350) kernels into
+    the HIP device (ON by default). Ignored when the HIP compiler does
+    not accept `--offload-arch=gfx950`. CDNA 2 (gfx90a) and CDNA 3
+    (gfx942) kernels are built whenever the HIP compiler accepts those
+    targets. `OIDN_HIP_TARGETS` replaces the whole offload list,
+    including the CDNA targets, when set.
 
   - `OIDN_DEVICE_METAL`: Enable Metal device support for Apple GPUs (OFF
     by default).
