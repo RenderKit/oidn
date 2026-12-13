@@ -36,7 +36,11 @@ if(OIDN_ARCH STREQUAL "X64")
 elseif(OIDN_ARCH STREQUAL "ARM64")
   set(OIDN_ISPC_TARGET_LIST neon-i32x8)
 endif()
-set(ISPC_ADDRESSING 64)
+if(OIDN_ARM32)
+  set(ISPC_ADDRESSING 32)
+else()
+  set(ISPC_ADDRESSING 64)
+endif()
 include(oidn_ispc)
 
 set(OIDN_CPU_SOURCES

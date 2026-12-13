@@ -4,10 +4,16 @@
 include(CheckCXXCompilerFlag)
 
 # Detect the processor architecture
+# 32-bit ARM (armv7-a with NEON) shares the ARM64 path, with 32-bit ISPC code.
+set(OIDN_ARM32 OFF)
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-  message(FATAL_ERROR "Intel(R) Open Image Denoise supports 64-bit platforms only")
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|ARM)")
+    set(OIDN_ARM32 ON)
+  else()
+    message(FATAL_ERROR "Intel(R) Open Image Denoise supports 64-bit platforms only")
+  endif()
 endif()
-if(${CMAKE_SYSTEM_PROCESSOR} MATCHES "arm64|aarch64|ARM64" OR IOS)
+if(${CMAKE_SYSTEM_PROCESSOR} MATCHES "arm64|aarch64|ARM64" OR IOS OR OIDN_ARM32)
   set(OIDN_ARCH "ARM64")
 else()
   set(OIDN_ARCH "X64")
