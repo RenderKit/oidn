@@ -16,6 +16,20 @@
 #include "thread.h"
 #include <fstream>
 
+#if defined(__ANDROID__)
+// Bionic has no pthread_{get,set}affinity_np. The only thread passed to them
+// is pthread_self(), which is what pid 0 names to the sched_* calls.
+static int pthread_getaffinity_np(pthread_t, size_t size, cpu_set_t* set)
+{
+  return sched_getaffinity(0, size, set);
+}
+
+static int pthread_setaffinity_np(pthread_t, size_t size, const cpu_set_t* set)
+{
+  return sched_setaffinity(0, size, set);
+}
+#endif
+
 OIDN_NAMESPACE_BEGIN
 
 #if defined(_WIN32)

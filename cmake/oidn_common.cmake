@@ -41,7 +41,15 @@ endif()
 
 # Library name
 set(OIDN_LIBRARY_NAME "OpenImageDenoise" CACHE STRING "Base name of the Open Image Denoise library files.")
-option(OIDN_LIBRARY_VERSIONED "Build versioned Open Image Denoise library files." ON)
+# Android does not version shared library file names (the NDK toolchain sets
+# CMAKE_PLATFORM_NO_VERSIONED_SONAME, and an APK holds only lib*.so), so the
+# device modules must be looked up by their plain names there.
+if(ANDROID)
+  set(OIDN_LIBRARY_VERSIONED_DEFAULT OFF)
+else()
+  set(OIDN_LIBRARY_VERSIONED_DEFAULT ON)
+endif()
+option(OIDN_LIBRARY_VERSIONED "Build versioned Open Image Denoise library files." ${OIDN_LIBRARY_VERSIONED_DEFAULT})
 mark_as_advanced(OIDN_LIBRARY_VERSIONED)
 
 # API namespace
