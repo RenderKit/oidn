@@ -6,6 +6,15 @@ cmake_minimum_required(VERSION 3.15)
 # Get the library version
 include(cmake/oidn_version.cmake)
 
+# Set the default build type, which must precede project(), where CMake defaults to Debug on Windows
+if(NOT CMAKE_BUILD_TYPE)
+  if(DEFINED ENV{CMAKE_BUILD_TYPE})
+    set(CMAKE_BUILD_TYPE "$ENV{CMAKE_BUILD_TYPE}" CACHE STRING "Choose the build type." FORCE)
+  else()
+    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose the build type." FORCE)
+  endif()
+endif()
+
 # Main project
 project(OpenImageDenoise
   VERSION ${OIDN_VERSION}
@@ -24,25 +33,57 @@ list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 include(oidn_common)
 
 # Devices
-option(OIDN_DEVICE_CPU "Enable CPU device." ON)
+#option(OIDN_DEVICE_CPU "Enable CPU device." ON)
 if(NOT APPLE)
   if(OIDN_ARCH STREQUAL "X64")
-    option(OIDN_DEVICE_SYCL "Enable SYCL device." OFF)
+    #option(OIDN_DEVICE_SYCL "Enable SYCL device." OFF)
+    option(OIDN_DEVICE_SYCL "Enable SYCL device." ON)
+    #if(WIN32)
+    #  option(OIDN_DEVICE_D3D12 "Enable D3D12 device." ON)
+    #  option(OIDN_DEVICE_VULKAN "Enable Vulkan device." ON)
+    #endif()
   endif()
-  option(OIDN_DEVICE_CUDA "Enable CUDA device." OFF)
-  option(OIDN_DEVICE_HIP "Enable HIP device." OFF)
+  #option(OIDN_DEVICE_CUDA "Enable CUDA device." OFF)
+  #option(OIDN_DEVICE_HIP "Enable HIP device." OFF)
 elseif(OIDN_ARCH STREQUAL "ARM64")
-  option(OIDN_DEVICE_METAL "Enable Metal device." OFF)
+  #option(OIDN_DEVICE_METAL "Enable Metal device." OFF)
+endif()
+
+# Textures: supported by the SYCL device on Windows, if the compiler supports ESIMD typed image access
+set(OIDN_TEXTURE OFF)
+if(WIN32 AND OIDN_DEVICE_SYCL)
+  include(CheckCXXSourceCompiles)
+  set(CMAKE_REQUIRED_FLAGS "-fsycl -fsycl-device-only")
+  set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY) # device code is not linked
+  check_cxx_source_compiles("
+    #include <sycl/sycl.hpp>
+    #include <sycl/ext/intel/esimd.hpp>
+    using namespace sycl::ext::intel::esimd;
+    namespace esimdx = sycl::ext::intel::experimental::esimd;
+    using Surface = sycl::accessor<sycl::float4, 2, sycl::access::mode::read, sycl::access::target::image>;
+    SYCL_EXTERNAL SYCL_ESIMD_FUNCTION simd<float, 16> load(const Surface& surface, simd<uint32_t, 16> w)
+    {
+      return esimdx::lsc_gather_rgba_typed<float, 16, rgba_channel_mask::R>(surface, w, w, 0, 0);
+    }
+  " OIDN_ESIMD_TYPED_IMAGES_SUPPORTED)
+  unset(CMAKE_REQUIRED_FLAGS)
+  unset(CMAKE_TRY_COMPILE_TARGET_TYPE)
+  if(OIDN_ESIMD_TYPED_IMAGES_SUPPORTED)
+    set(OIDN_TEXTURE ON)
+  endif()
 endif()
 
 # Filters
 option(OIDN_FILTER_RT "Include trained weights of the RT filter." ON)
-option(OIDN_FILTER_RTLIGHTMAP "Include trained weights of the RTLightmap filter." ON)
+#option(OIDN_FILTER_RTLIGHTMAP "Include trained weights of the RTLightmap filter." ON)
 
 # Install
 option(OIDN_INSTALL_DEPENDENCIES "Install Open Image Denoise dependencies." OFF)
 
 # Misc
+option(OIDN_DEBUG_TEMPORAL_CAPTURE "Enable temporal input capture for integration debugging." OFF)
+mark_as_advanced(OIDN_DEBUG_TEMPORAL_CAPTURE)
+
 option(OIDN_WARN_AS_ERRORS "Treat warnings as errors." OFF)
 mark_as_advanced(OIDN_WARN_AS_ERRORS)
 
@@ -54,27 +95,8 @@ set(OIDN_WEIGHTS)
 
 if(OIDN_FILTER_RT)
   list(APPEND OIDN_WEIGHTS
-    weights/rt_alb.tza
-    weights/rt_alb_large.tza
-    weights/rt_hdr.tza
-    weights/rt_hdr_small.tza
-    weights/rt_hdr_alb.tza
-    weights/rt_hdr_alb_small.tza
-    weights/rt_hdr_alb_nrm.tza
-    weights/rt_hdr_alb_nrm_small.tza
-    weights/rt_hdr_calb_cnrm.tza
-    weights/rt_hdr_calb_cnrm_small.tza
-    weights/rt_hdr_calb_cnrm_large.tza
-    weights/rt_ldr.tza
-    weights/rt_ldr_small.tza
-    weights/rt_ldr_alb.tza
-    weights/rt_ldr_alb_small.tza
-    weights/rt_ldr_alb_nrm.tza
-    weights/rt_ldr_alb_nrm_small.tza
-    weights/rt_ldr_calb_cnrm.tza
-    weights/rt_ldr_calb_cnrm_small.tza
-    weights/rt_nrm.tza
-    weights/rt_nrm_large.tza
+    weights/rtvsd_col_alb_nrm_i8.tza # spatial-only variant
+    weights/rtvtdu_col_dsalb_nrm_rgh_z_mvzb_i8.tza # temporal + upscaling variant
   )
 endif()
 

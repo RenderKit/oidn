@@ -5,83 +5,42 @@
 
 OIDN_NAMESPACE_BEGIN
 
-  Conv::Conv(const ConvDesc& desc)
-    : ConvDesc(desc)
+  TensorDesc ConvDesc::getDstDesc() const
   {
-    if (srcDesc.getRank() != 3)
-      throw std::invalid_argument("invalid convolution source shape");
-    if (weightDesc.getRank() != 4 ||
-        weightDesc.getI() != srcDesc.getC() ||
-        weightDesc.getPaddedI() != srcDesc.getPaddedC())
-      throw std::invalid_argument("invalid convolution weight shape");
-
-    TensorDims dstDims;
-    switch (fusion)
-    {
-    case Fusion::None:
-      dstDims = {weightDesc.getO(), srcDesc.getH(), srcDesc.getW()};
-      break;
-
-    case Fusion::UpsampleSrc0:
-      dstDims = {weightDesc.getO(), srcDesc.getH() * 2, srcDesc.getW() * 2};
-      break;
-
-    case Fusion::PoolDst:
-      if (srcDesc.getH() % 2 != 0 || srcDesc.getW() % 2 != 0)
-        throw std::invalid_argument("invalid pooling source shape");
-      dstDims = {weightDesc.getO(), srcDesc.getH() / 2, srcDesc.getW() / 2};
-      break;
-
-    default:
-      throw std::invalid_argument("unsupported convolution fusion");
-    }
-
-    TensorDims dstPaddedDims = dstDims;
-    dstPaddedDims[0] = weightDesc.getPaddedO();
-
-    dstDesc = {dstDims, dstPaddedDims, srcDesc.layout, srcDesc.dataType};
-
-    if (!((biasDesc.getRank() == 1 && biasDesc.getX() == weightDesc.getO()
-                                   && biasDesc.getPaddedX() == weightDesc.getPaddedO()) ||
-          (biasDesc.getRank() == 3 && biasDesc.dims == dstDesc.dims
-                                   && biasDesc.paddedDims == dstDesc.paddedDims)))
-      throw std::invalid_argument("invalid convolution bias shape");
+    return {TensorDims{weightDesc.getO(), srcDesc.getH(), srcDesc.getW()},
+            TensorDims{weightDesc.getPaddedO(), srcDesc.getH(), srcDesc.getW()},
+            srcDesc.layout,
+            srcDesc.dataType};
   }
 
-  void Conv::setSrc(const Ref<Tensor>& src)
+  void checkConvShapes(const ConvDesc& desc, const std::string& name)
   {
-    if (!src || src->getDesc() != srcDesc)
-      throw std::invalid_argument("invalid convolution source");
-
-    this->src = src;
-    updateSrc();
+    if (desc.srcDesc.getRank() != 3)
+      throw std::invalid_argument("invalid " + name + " source shape");
+    if (desc.weightDesc.getRank() != 4 ||
+        desc.weightDesc.getI() != desc.srcDesc.getC() ||
+        desc.weightDesc.getPaddedI() != desc.srcDesc.getPaddedC())
+      throw std::invalid_argument("invalid " + name + " weight shape");
+    if (desc.scaleDesc.dataType != DataType::Undefined &&
+        (desc.scaleDesc.getRank() != 1 ||
+         desc.scaleDesc.getX() != desc.weightDesc.getO() ||
+         desc.scaleDesc.getPaddedX() != desc.weightDesc.getPaddedO()))
+      throw std::invalid_argument("invalid " + name + " scale shape");
+    if (desc.biasDesc.getRank() != 1 ||
+        desc.biasDesc.getX() != desc.weightDesc.getO() ||
+        desc.biasDesc.getPaddedX() != desc.weightDesc.getPaddedO())
+      throw std::invalid_argument("invalid " + name + " bias shape");
   }
 
-  void Conv::setWeight(const Ref<Tensor>& weight)
+  void checkConvParams(const ConvParams& params, const ConvDesc& desc, const std::string& name)
   {
-    if (!weight || weight->getDesc() != weightDesc)
-      throw std::invalid_argument("invalid convolution weight");
-
-    this->weight = weight;
-    updateWeight();
-  }
-
-  void Conv::setBias(const Ref<Tensor>& bias)
-  {
-    if (!bias || bias->getDesc() != biasDesc)
-      throw std::invalid_argument("invalid convolution bias");
-
-    this->bias = bias;
-    updateBias();
-  }
-
-  void Conv::setDst(const Ref<Tensor>& dst)
-  {
-    if (!dst || dst->getDesc() != dstDesc)
-      throw std::invalid_argument("invalid convolution destination");
-
-    this->dst = dst;
-    updateDst();
+    if (!params.weight || params.weight->getDesc() != desc.weightDesc)
+      throw std::invalid_argument("invalid " + name + " weight");
+    const bool hasScale = desc.scaleDesc.dataType != DataType::Undefined;
+    if (bool(params.scale) != hasScale || (hasScale && params.scale->getDesc() != desc.scaleDesc))
+      throw std::invalid_argument("invalid " + name + " scale");
+    if (!params.bias || params.bias->getDesc() != desc.biasDesc)
+      throw std::invalid_argument("invalid " + name + " bias");
   }
 
 OIDN_NAMESPACE_END

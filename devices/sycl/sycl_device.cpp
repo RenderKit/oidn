@@ -5,6 +5,7 @@
 #include "sycl_device_table.h"
 #include "sycl_engine.h"
 #include <level_zero/ze_intel_gpu.h>
+#include <cstdlib>
 #include <iomanip>
 
 OIDN_NAMESPACE_BEGIN
@@ -130,7 +131,11 @@ OIDN_NAMESPACE_BEGIN
     if (zeDriverGetProperties(zeDriver, &zeDriverProps) != ZE_RESULT_SUCCESS)
       return SYCLArch::Unknown;
 
-    if (zeDriverProps.driverVersion < 0x01036237) // 1.3.25143 (Windows Driver 31.0.101.4091)
+    // The driver version is a base value plus the build number, which is zero if unknown
+    constexpr uint32_t zeDriverVersionBase = 0x01030000;
+    constexpr uint32_t zeDriverVersionMin  = zeDriverVersionBase + 25143; // Windows Driver 31.0.101.4091
+    if (zeDriverProps.driverVersion != zeDriverVersionBase &&
+        zeDriverProps.driverVersion < zeDriverVersionMin)
       return SYCLArch::Unknown; // older versions do not work!
 
     // Check whether the device IP version is supported
@@ -175,8 +180,8 @@ OIDN_NAMESPACE_BEGIN
     }
 
     // Failed to exactly identify the architecture, try to use other methods
-    // Only Gen 12 (Xe1) to 3x (Xe3) are supported
-    if (ipVersion < 0x03000000 || ipVersion >= 0x0a000000)
+    // Only Gen 12.55 (DG2) to 3x (Xe3) are supported
+    if (ipVersion < 0x030dc000 || ipVersion >= 0x0a000000)
       return SYCLArch::Unknown;
 
     // Check whether ESIMD is supported
@@ -229,19 +234,13 @@ OIDN_NAMESPACE_BEGIN
         return SYCLArch::Xe;
     }
 
-    return SYCLArch::Xe_NoDPAS; // safe fallback
+    return SYCLArch::Unknown; // DPAS is required
   }
 
   SYCLArchCodepath SYCLDevice::getArchCodepath(SYCLArch arch)
   {
     switch (arch)
     {
-    case SYCLArch::Xe_NoDPAS:
-    case SYCLArch::XeLP_NoDPAS:
-    case SYCLArch::XeLPG_NoDPAS:
-    case SYCLArch::XeHPC_NoDPAS:
-      return SYCLArchCodepath::XeLP;
-
     case SYCLArch::Xe:
     case SYCLArch::XeLPGplus:
     case SYCLArch::XeHPG:
@@ -273,14 +272,10 @@ OIDN_NAMESPACE_BEGIN
     int score = 0;
     switch (arch)
     {
-    case SYCLArch::Xe_NoDPAS:    score = 1;  break;
-    case SYCLArch::XeLP_NoDPAS:  score = 1;  break;
-    case SYCLArch::XeLPG_NoDPAS: score = 2;  break;
     case SYCLArch::Xe:           score = 10; break;
     case SYCLArch::XeLPGplus:    score = 10; break;
     case SYCLArch::XeHPG:        score = 20; break;
     case SYCLArch::XeHPC:        score = 30; break;
-    case SYCLArch::XeHPC_NoDPAS: score = 20; break;
     case SYCLArch::Xe2:          score = 11; break;
     case SYCLArch::Xe2LPG:       score = 11; break;
     case SYCLArch::Xe2HPG:       score = 21; break;
@@ -316,6 +311,7 @@ OIDN_NAMESPACE_BEGIN
 
   void SYCLDevice::init()
   {
+    const bool ownsQueues = syclQueues.empty(); // otherwise the application specified them
     if (syclQueues.empty() && physicalDevice)
     {
       // Create SYCL queues(s)
@@ -402,14 +398,10 @@ OIDN_NAMESPACE_BEGIN
         std::cout << "    Arch    : ";
         switch (arch)
         {
-        case SYCLArch::Xe_NoDPAS:    std::cout << "Xe";           break;
-        case SYCLArch::XeLP_NoDPAS:  std::cout << "Xe-LP";        break;
-        case SYCLArch::XeLPG_NoDPAS: std::cout << "Xe-LPG";       break;
         case SYCLArch::Xe:           std::cout << "Xe XMX";       break;
         case SYCLArch::XeLPGplus:    std::cout << "Xe-LPG+ XMX";  break;
         case SYCLArch::XeHPG:        std::cout << "Xe-HPG XMX";   break;
         case SYCLArch::XeHPC:        std::cout << "Xe-HPC XMX";   break;
-        case SYCLArch::XeHPC_NoDPAS: std::cout << "Xe-HPC";       break;
         case SYCLArch::Xe2:          std::cout << "Xe2 XMX";      break;
         case SYCLArch::Xe2LPG:       std::cout << "Xe2-LPG XMX";  break;
         case SYCLArch::Xe2HPG:       std::cout << "Xe2-HPG XMX";  break;
@@ -429,33 +421,37 @@ OIDN_NAMESPACE_BEGIN
 
     // Create the subdevices
     for (auto& syclQueue : syclQueues)
-      subdevices.emplace_back(new Subdevice(std::unique_ptr<Engine>(new SYCLEngine(this, syclQueue))));
+      subdevices.emplace_back(new Subdevice(std::unique_ptr<Engine>(new SYCLEngine(this, syclQueue, ownsQueues))));
 
     // Cleanup
     syclQueues.clear();
     physicalDevice.reset();
 
     // Set device properties
-    tensorDataType = DataType::Float16;
-    tensorLayout   = TensorLayout::Chw16c;
-    tensorBlockC   = 16;
+    floatTensorTraits.actDataType    = DataType::Float16;
+    floatTensorTraits.weightDataType = DataType::Float16;
+    floatTensorTraits.biasDataType   = DataType::Float32;
+    floatTensorTraits.actLayout      = TensorLayout::Chw16c;
+    floatTensorTraits.BC             = 16;
 
+    int8TensorTraits.actDataType    = DataType::UInt8;
+    int8TensorTraits.weightDataType = DataType::Int8;
+    int8TensorTraits.biasDataType   = DataType::Float32;
+    int8TensorTraits.actLayout      = TensorLayout::Chw32c;
+    int8TensorTraits.BC             = 32;
+
+    // Only the weight layouts differ between the architectures (the DPAS operand formats do)
     switch (archCodepath)
     {
-    case SYCLArchCodepath::XeLP:
-      weightDataType = DataType::Float32;
-      weightLayout   = TensorLayout::OIhw16i16o;
-      break;
-
     case SYCLArchCodepath::XeHPG:
-      weightDataType = DataType::Float16;
-      weightLayout   = TensorLayout::OIhw2o8i8o2i;
+      floatTensorTraits.weightLayout = TensorLayout::OIhw2o8i8o2i;
+      int8TensorTraits.weightLayout  = TensorLayout::OIhw4o8i8o4i;
       break;
 
     case SYCLArchCodepath::XeHPC:
     case SYCLArchCodepath::Xe2:
-      weightDataType = DataType::Float16;
-      weightLayout   = TensorLayout::OIhw8i16o2i;
+      floatTensorTraits.weightLayout = TensorLayout::OIhw8i16o2i;
+      int8TensorTraits.weightLayout  = TensorLayout::OIhw2o8i16o4i;
       break;
     }
 
@@ -468,7 +464,32 @@ OIDN_NAMESPACE_BEGIN
     #endif
 
       externalMemoryTypes |= ExternalMemoryTypeFlag::Dedicated;
+
+      bool externalSemaphoreSupported = true;
+      for (int i = 0; i < getNumSubdevices(); ++i)
+      {
+        externalSemaphoreSupported &=
+          getSYCLEngine(i)->getSYCLQueue().get_device().has(sycl::aspect::ext_oneapi_external_semaphore_import);
+      }
+
+      if (externalSemaphoreSupported)
+      {
+      #if defined(_WIN32)
+        externalSemaphoreTypes = ExternalSemaphoreTypeFlag::OpaqueWin32 |
+                                 ExternalSemaphoreTypeFlag::D3D12Fence |
+                                 ExternalSemaphoreTypeFlag::TimelineSemaphoreWin32;
+      #else
+        externalSemaphoreTypes = ExternalSemaphoreTypeFlag::OpaqueFD |
+                                 ExternalSemaphoreTypeFlag::TimelineSemaphoreFD;
+      #endif
+      }
     }
+
+  #if defined(OIDN_TEXTURE)
+    // The texture kernels are not compiled for Xe-HPC
+    textureSupported = zeContext && archCodepath != SYCLArchCodepath::XeHPC && numSubdevices == 1 &&
+                       getSYCLEngine(0)->getSYCLQueue().get_device().has(sycl::aspect::ext_intel_legacy_image);
+  #endif
   }
 
   SYCLEngine* SYCLDevice::getSYCLEngine(int i) const

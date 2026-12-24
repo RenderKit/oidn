@@ -86,6 +86,43 @@ namespace math {
     x.merge(0.f, x != x);
     return x;
   }
+
+  template<int N>
+  oidn_inline simd<float, N> clamp(simd<float, N> x, float minVal, float maxVal)
+  {
+    return min(max(x, minVal), maxVal);
+  }
+
+  template<int N>
+  oidn_inline simd<float, N> sigmoid(simd<float, N> x)
+  {
+    return 1.f / (1.f + esimd::exp(-x));
+  }
+
+  // Softmax across M vectors, element by element
+  template<int N, size_t M>
+  oidn_inline std::array<simd<float, N>, M> softmax(const std::array<simd<float, N>, M>& x)
+  {
+    simd<float, N> maxX = x[0];
+    #pragma unroll
+    for (int m = 1; m < int(M); ++m)
+      maxX = max(maxX, x[m]);
+
+    std::array<simd<float, N>, M> y;
+    simd<float, N> sum = 0.f;
+    #pragma unroll
+    for (int m = 0; m < int(M); ++m)
+    {
+      y[m] = esimd::exp(x[m] - maxX);
+      sum += y[m];
+    }
+
+    const simd<float, N> invSum = 1.f / sum;
+    #pragma unroll
+    for (int m = 0; m < int(M); ++m)
+      y[m] *= invSum;
+    return y;
+  }
 #endif
 
 } // namespace math

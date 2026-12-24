@@ -6,6 +6,8 @@
 
 #if defined(OIDN_USE_OPENIMAGEIO)
   #include <OpenImageIO/imageio.h>
+#else
+  #include "common/image_io_exr.h"
 #endif
 
 OIDN_NAMESPACE_BEGIN
@@ -50,6 +52,7 @@ OIDN_NAMESPACE_BEGIN
     std::shared_ptr<ImageBuffer> loadImagePFM(const DeviceRef& device,
                                               const std::string& filename,
                                               DataType dataType,
+                                              bool alignedFormat,
                                               Storage storage)
     {
       // Open the file
@@ -89,7 +92,8 @@ OIDN_NAMESPACE_BEGIN
       scale = fabs(scale);
 
       // Read the pixels
-      auto image = std::make_shared<ImageBuffer>(device, W, H, C, dataType, storage);
+      const Format format = makeFormat(dataType, int(C), alignedFormat);
+      auto image = std::make_shared<ImageBuffer>(device, W, H, format, storage);
 
       for (size_t h = 0; h < H; ++h)
       {
@@ -101,7 +105,7 @@ OIDN_NAMESPACE_BEGIN
             file.read(reinterpret_cast<char*>(&x), sizeof(float));
             if (file.fail())
               throw std::runtime_error("invalid PFM image: error reading pixel data");
-            image->set((size_t(H-1-h)*W + w) * C + c, x * scale);
+            image->set(H-1-h, w, c, x * scale);
           }
         }
       }
@@ -142,7 +146,7 @@ OIDN_NAMESPACE_BEGIN
         {
           for (int c = 0; c < C; ++c)
           {
-            const float x = image.get((size_t(H-1-h)*W + w) * C + c);
+            const float x = image.get<float>(H-1-h, w, c);
             file.write((char*)&x, sizeof(x));
           }
         }
@@ -152,6 +156,7 @@ OIDN_NAMESPACE_BEGIN
     std::shared_ptr<ImageBuffer> loadImagePHM(const DeviceRef& device,
                                               const std::string& filename,
                                               DataType dataType,
+                                              bool alignedFormat,
                                               Storage storage)
     {
       // Open the file
@@ -191,7 +196,8 @@ OIDN_NAMESPACE_BEGIN
       scale = fabs(scale);
 
       // Read the pixels
-      auto image = std::make_shared<ImageBuffer>(device, W, H, C, dataType, storage);
+      const Format format = makeFormat(dataType, C, alignedFormat);
+      auto image = std::make_shared<ImageBuffer>(device, W, H, format, storage);
 
       for (int h = 0; h < H; ++h)
       {
@@ -203,12 +209,12 @@ OIDN_NAMESPACE_BEGIN
             file.read((char*)&x, sizeof(x));
             if (scale == 1.f)
             {
-              image->set((size_t(H-1-h)*W + w) * C + c, x);
+              image->set(H-1-h, w, c, x);
             }
             else
             {
               const float xs = float(x) * scale;
-              image->set((size_t(H-1-h)*W + w) * C + c, xs);
+              image->set(H-1-h, w, c, xs);
             }
           }
         }
@@ -253,7 +259,7 @@ OIDN_NAMESPACE_BEGIN
         {
           for (int c = 0; c < C; ++c)
           {
-            const half x = image.get<half>((size_t(H-1-h)*W + w) * C + c);
+            const half x = image.get<half>(H-1-h, w, c);
             file.write((char*)&x, sizeof(x));
           }
         }
@@ -285,13 +291,16 @@ OIDN_NAMESPACE_BEGIN
       file << "255" << std::endl;
 
       // Write the pixels
-      for (int i = 0; i < W*H; ++i)
+      for (int h = 0; h < H; ++h)
       {
-        for (int c = 0; c < C; ++c)
+        for (int w = 0; w < W; ++w)
         {
-          const float x = image.get(i*C+c);
-          const int ch = std::min(std::max(int(x * 255.f), 0), 255);
-          file.put(char(ch));
+          for (int c = 0; c < C; ++c)
+          {
+            const float x = image.get<float>(h, w, c);
+            const int ch = std::min(std::max(int(x * 255.f), 0), 255);
+            file.put(char(ch));
+          }
         }
       }
     }
@@ -300,6 +309,7 @@ OIDN_NAMESPACE_BEGIN
     std::shared_ptr<ImageBuffer> loadImageOIIO(const DeviceRef& device,
                                                const std::string& filename,
                                                DataType dataType,
+                                               bool alignedFormat,
                                                Storage storage)
     {
       auto in = OIIO::ImageInput::open(filename);
@@ -307,15 +317,16 @@ OIDN_NAMESPACE_BEGIN
         throw std::runtime_error("cannot open image file: '" + filename + "'");
 
       const OIIO::ImageSpec& spec = in->spec();
-      const int numChannels = std::min(spec.nchannels, 3);
+      const int numChannels = std::min(spec.nchannels, 4);
 
       if (dataType == DataType::Undefined)
         dataType = (spec.channelformat(0) == OIIO::TypeDesc::HALF) ? DataType::Float16 : DataType::Float32;
 
-      auto image = std::make_shared<ImageBuffer>(device, spec.width, spec.height, numChannels,
-                                                 dataType, storage);
+      const Format format = makeFormat(dataType, numChannels, alignedFormat);
+      auto image = std::make_shared<ImageBuffer>(device, spec.width, spec.height, format, storage);
       bool success = in->read_image(0, 0, 0, numChannels,
-        dataType == DataType::Float16 ? OIIO::TypeDesc::HALF : OIIO::TypeDesc::FLOAT, image->getHostData());
+        dataType == DataType::Float16 ? OIIO::TypeDesc::HALF : OIIO::TypeDesc::FLOAT, image->getHostData(),
+        image->getWByteStride());
 
       in->close();
 
@@ -355,7 +366,7 @@ OIDN_NAMESPACE_BEGIN
 
       if (!out->open(filename, spec))
         throw std::runtime_error("cannot create image file: '" + filename + "'");
-      bool success = out->write_image(format, image.getHostData());
+      bool success = out->write_image(format, image.getHostData(), image.getWByteStride());
       out->close();
 
   #if OIIO_VERSION < 10903
@@ -365,6 +376,26 @@ OIDN_NAMESPACE_BEGIN
       if (!success)
         throw std::runtime_error("failed to write image data");
     }
+  #else
+    std::shared_ptr<ImageBuffer> loadImageTinyEXR(const DeviceRef& device,
+                                                  const std::string& filename,
+                                                  DataType dataType,
+                                                  bool alignedFormat,
+                                                  Storage storage)
+    {
+      int W, H, C;
+      DataType fileDataType;
+      const auto pixels = loadImageEXR(std::filesystem::u8path(filename), W, H, C, fileDataType);
+      if (dataType == DataType::Undefined)
+        dataType = fileDataType;
+      auto image = std::make_shared<ImageBuffer>(device, W, H,
+        makeFormat(dataType, C, alignedFormat), storage);
+      for (int h = 0; h < H; ++h)
+        for (int w = 0; w < W; ++w)
+          for (int c = 0; c < C; ++c)
+            image->set(h, w, c, pixels[(size_t(h) * W + w) * C + c]);
+      return image;
+    }
   #endif
 
   } // namespace
@@ -372,18 +403,23 @@ OIDN_NAMESPACE_BEGIN
   std::shared_ptr<ImageBuffer> loadImage(const DeviceRef& device,
                                          const std::string& filename,
                                          DataType dataType,
+                                         bool alignedFormat,
                                          Storage storage)
   {
     const std::string ext = getExtension(filename);
     std::shared_ptr<ImageBuffer> image;
 
     if (ext == "pfm")
-      image = loadImagePFM(device, filename, dataType, storage);
+      image = loadImagePFM(device, filename, dataType, alignedFormat, storage);
     else if (ext == "phm")
-      image = loadImagePHM(device, filename, dataType, storage);
+      image = loadImagePHM(device, filename, dataType, alignedFormat, storage);
+#if !defined(OIDN_USE_OPENIMAGEIO)
+    else if (ext == "exr")
+      image = loadImageTinyEXR(device, filename, dataType, alignedFormat, storage);
+#endif
     else
 #if OIDN_USE_OPENIMAGEIO
-      image = loadImageOIIO(device, filename, dataType, storage);
+      image = loadImageOIIO(device, filename, dataType, alignedFormat, storage);
 #else
       throw std::runtime_error("cannot load unsupported image file format: '" + filename + "'");
 #endif
@@ -400,6 +436,12 @@ OIDN_NAMESPACE_BEGIN
       saveImagePHM(filename, image);
     else if (ext == "ppm")
       saveImagePPM(filename, image);
+#if !defined(OIDN_USE_OPENIMAGEIO)
+    else if (ext == "exr")
+      saveImageEXR(std::filesystem::u8path(filename), image.getHostData(),
+                   int(image.getW()), int(image.getH()), int(image.getC()), image.getDataType(),
+                   image.getWByteStride(), image.getW() * image.getWByteStride());
+#endif
     else
 #if OIDN_USE_OPENIMAGEIO
       saveImageOIIO(filename, image);
@@ -418,9 +460,10 @@ OIDN_NAMESPACE_BEGIN
                                          const std::string& filename,
                                          bool srgb,
                                          DataType dataType,
+                                         bool alignedFormat,
                                          Storage storage)
   {
-    auto image = loadImage(device, filename, dataType, storage);
+    auto image = loadImage(device, filename, dataType, alignedFormat, storage);
     if (!srgb && isSrgbImage(filename))
       srgbInverse(*image);
     return image;

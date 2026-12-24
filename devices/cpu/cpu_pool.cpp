@@ -25,7 +25,7 @@ OIDN_NAMESPACE_BEGIN
     if (!src || !dst)
       throw std::logic_error("pooling source/destination not set");
 
-    const int blockC = getTensorLayoutInfo(dstDesc.layout).blockC;
+    const int BC = getTensorLayoutInfo(dstDesc.layout).BC;
 
     ispc::CPUPoolKernel kernel;
     kernel.src = *src;
@@ -37,7 +37,7 @@ OIDN_NAMESPACE_BEGIN
 
     engine->submitFunc([=]
     {
-      parallel_for(kernel.dst.C / blockC, kernel.dst.H, [&](int cb, int h)
+      parallel_for(kernel.dst.C / BC, kernel.dst.H, [&](int cb, int h)
       {
         kernelFunc(&kernel, cb, h);
       });

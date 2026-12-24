@@ -176,7 +176,7 @@ OIDN_NAMESPACE_BEGIN
 
   Ref<InputProcess> CUDAEngine::newInputProcess(const InputProcessDesc& desc)
   {
-    if (device->getTensorBlockC() != 8)
+    if (device->getTensorTraits(DataType::Float16).BC != 8)
       throw std::logic_error("unexpected tensor block channel size");
     return makeRef<GPUInputProcess<CUDAEngine, half, TensorLayout::hwc, 8>>(this, desc);
   }

@@ -11,8 +11,8 @@ OIDN_NAMESPACE_BEGIN
   template<typename T, TensorLayout layout>
   struct GPUPoolKernel
   {
-    TensorAccessor3D<T, layout> src;
-    TensorAccessor3D<T, layout> dst;
+    TensorAccessor3D<DataTypeOf<T>::value, layout> src;
+    TensorAccessor3D<DataTypeOf<T>::value, layout> dst;
 
     oidn_device_inline void operator ()(const WorkItem<3>& it) const
     {
@@ -33,8 +33,8 @@ OIDN_NAMESPACE_BEGIN
   template<typename T>
   struct GPUPoolKernel<T, TensorLayout::hwc>
   {
-    TensorAccessor3D<T, TensorLayout::hwc> src;
-    TensorAccessor3D<T, TensorLayout::hwc> dst;
+    TensorAccessor3D<DataTypeOf<T>::value, TensorLayout::hwc> src;
+    TensorAccessor3D<DataTypeOf<T>::value, TensorLayout::hwc> dst;
 
     oidn_device_inline void operator ()(const WorkItem<3>& it) const
     {

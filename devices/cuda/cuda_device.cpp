@@ -212,11 +212,12 @@ OIDN_NAMESPACE_BEGIN
   #endif
 
     // Set device properties
-    tensorDataType = DataType::Float16;
-    weightDataType = DataType::Float16;
-    tensorLayout   = TensorLayout::hwc;
-    weightLayout   = TensorLayout::ohwi;
-    tensorBlockC   = 8; // required by Tensor Core operations
+    floatTensorTraits.actDataType    = DataType::Float16;
+    floatTensorTraits.weightDataType = DataType::Float16;
+    floatTensorTraits.biasDataType   = DataType::Float16;
+    floatTensorTraits.actLayout      = TensorLayout::hwc;
+    floatTensorTraits.weightLayout   = TensorLayout::ohwi;
+    floatTensorTraits.BC             = 8; // required by Tensor Core operations
 
     systemMemorySupported  = prop.pageableMemoryAccess;
     managedMemorySupported = prop.managedMemory;

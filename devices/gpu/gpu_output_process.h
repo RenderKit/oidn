@@ -19,7 +19,7 @@ OIDN_NAMESPACE_BEGIN
   struct GPUOutputProcessKernel
   {
     // Source
-    TensorAccessor3D<SrcT, srcLayout> src;
+    TensorAccessor3D<DataTypeOf<SrcT>::value, srcLayout> src;
 
     // Destination
     ImageAccessor dst;

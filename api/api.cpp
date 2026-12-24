@@ -174,6 +174,16 @@ OIDN_API_NAMESPACE_BEGIN
     return 0;
   }
 
+  OIDN_API unsigned int oidnGetPhysicalDeviceUInt(int physicalDeviceID, const char* name)
+  {
+    OIDN_TRY
+      OIDN_INIT_CONTEXT(ctx, DeviceType::Default);
+      checkString(name);
+      return ctx.getPhysicalDevice(physicalDeviceID)->getInt(name);
+    OIDN_CATCH
+    return 0;
+  }
+
   OIDN_API const char* oidnGetPhysicalDeviceString(int physicalDeviceID, const char* name)
   {
     OIDN_TRY
@@ -254,6 +264,30 @@ OIDN_API_NAMESPACE_BEGIN
         return false;
       auto factory = static_cast<MetalDeviceFactoryBase*>(ctx.getDeviceFactory(DeviceType::Metal));
       return factory->isDeviceSupported(device);
+    OIDN_CATCH
+    return false;
+  }
+
+  OIDN_API bool oidnIsD3D12DeviceSupported(ID3D12Device* device)
+  {
+    OIDN_TRY
+      OIDN_INIT_CONTEXT(ctx, DeviceType::D3D12);
+      if (!ctx.isDeviceSupported(DeviceType::D3D12))
+        return false;
+      auto factory = static_cast<D3D12DeviceFactoryBase*>(ctx.getDeviceFactory(DeviceType::D3D12));
+      return factory->isDeviceSupported(device);
+    OIDN_CATCH
+    return false;
+  }
+
+  OIDN_API bool oidnIsVulkanDeviceSupported(VkInstance_T* instance, VkPhysicalDevice_T* physicalDevice)
+  {
+    OIDN_TRY
+      OIDN_INIT_CONTEXT(ctx, DeviceType::Vulkan);
+      if (!ctx.isDeviceSupported(DeviceType::Vulkan))
+        return false;
+      auto factory = static_cast<VulkanDeviceFactoryBase*>(ctx.getDeviceFactory(DeviceType::Vulkan));
+      return factory->isDeviceSupported(instance, physicalDevice);
     OIDN_CATCH
     return false;
   }
@@ -463,6 +497,30 @@ OIDN_API_NAMESPACE_BEGIN
     return reinterpret_cast<OIDNDevice>(device.detach());
   }
 
+  OIDN_API OIDNDevice oidnNewD3D12Device(ID3D12Device* d3d12Device)
+  {
+    Ref<Device> device = nullptr;
+    OIDN_TRY
+      OIDN_INIT_CONTEXT(ctx, DeviceType::D3D12);
+      auto factory = static_cast<D3D12DeviceFactoryBase*>(ctx.getDeviceFactory(DeviceType::D3D12));
+      device = factory->newDevice(d3d12Device);
+    OIDN_CATCH
+    return reinterpret_cast<OIDNDevice>(device.detach());
+  }
+
+  OIDN_API OIDNDevice oidnNewVulkanDevice(VkInstance_T* instance, VkPhysicalDevice_T* physicalDevice,
+                                          VkDevice_T* vulkanDevice,
+                                          VkQueue_T* internalQueue, uint32_t internalQueueFamilyIndex)
+  {
+    Ref<Device> device = nullptr;
+    OIDN_TRY
+      OIDN_INIT_CONTEXT(ctx, DeviceType::Vulkan);
+      auto factory = static_cast<VulkanDeviceFactoryBase*>(ctx.getDeviceFactory(DeviceType::Vulkan));
+      device = factory->newDevice(instance, physicalDevice, vulkanDevice, internalQueue, internalQueueFamilyIndex);
+    OIDN_CATCH
+    return reinterpret_cast<OIDNDevice>(device.detach());
+  }
+
   OIDN_API void oidnRetainDevice(OIDNDevice deviceC)
   {
     Device* device = reinterpret_cast<Device*>(deviceC);
@@ -497,6 +555,17 @@ OIDN_API_NAMESPACE_BEGIN
     OIDN_CATCH_DEVICE(device)
   }
 
+  OIDN_API void oidnSetDeviceUInt(OIDNDevice deviceC, const char* name, unsigned int value)
+  {
+    Device* device = reinterpret_cast<Device*>(deviceC);
+    OIDN_TRY
+      checkHandle(deviceC);
+      OIDN_LOCK_DEVICE(device);
+      checkString(name);
+      device->setInt(name, value);
+    OIDN_CATCH_DEVICE(device)
+  }
+
   OIDN_API bool oidnGetDeviceBool(OIDNDevice deviceC, const char* name)
   {
     Device* device = reinterpret_cast<Device*>(deviceC);
@@ -510,6 +579,18 @@ OIDN_API_NAMESPACE_BEGIN
   }
 
   OIDN_API int oidnGetDeviceInt(OIDNDevice deviceC, const char* name)
+  {
+    Device* device = reinterpret_cast<Device*>(deviceC);
+    OIDN_TRY
+      checkHandle(deviceC);
+      OIDN_LOCK_DEVICE(device);
+      checkString(name);
+      return device->getInt(name);
+    OIDN_CATCH_DEVICE(device)
+    return 0;
+  }
+
+  OIDN_API unsigned int oidnGetDeviceUInt(OIDNDevice deviceC, const char* name)
   {
     Device* device = reinterpret_cast<Device*>(deviceC);
     OIDN_TRY
@@ -656,6 +737,40 @@ OIDN_API_NAMESPACE_BEGIN
     return nullptr;
   }
 
+  OIDN_API OIDNBuffer oidnNewSharedBufferFromD3D12(OIDNDevice deviceC, ID3D12Resource* resource)
+  {
+    Device* device = reinterpret_cast<Device*>(deviceC);
+    OIDN_TRY
+      checkHandle(deviceC);
+      OIDN_LOCK_DEVICE(device);
+      device->checkCommitted();
+      if (device->getType() != DeviceType::D3D12)
+        throw Exception(Error::InvalidOperation, "device is not a D3D12 device");
+      if (resource == nullptr)
+        throw Exception(Error::InvalidArgument, "D3D12 resource is null");
+      Ref<Buffer> buffer = device->newNativeUserBuffer(resource);
+      return reinterpret_cast<OIDNBuffer>(buffer.detach());
+    OIDN_CATCH_DEVICE(device)
+    return nullptr;
+  }
+
+  OIDN_API OIDNBuffer oidnNewSharedBufferFromVulkan(OIDNDevice deviceC, VkBuffer_T* vulkanBuffer, size_t byteSize)
+  {
+    Device* device = reinterpret_cast<Device*>(deviceC);
+    OIDN_TRY
+      checkHandle(deviceC);
+      OIDN_LOCK_DEVICE(device);
+      device->checkCommitted();
+      if (device->getType() != DeviceType::Vulkan)
+        throw Exception(Error::InvalidOperation, "device is not a Vulkan device");
+      if (vulkanBuffer == nullptr)
+        throw Exception(Error::InvalidArgument, "Vulkan buffer is null");
+      Ref<Buffer> buffer = device->newNativeUserBuffer(vulkanBuffer, byteSize);
+      return reinterpret_cast<OIDNBuffer>(buffer.detach());
+    OIDN_CATCH_DEVICE(device)
+    return nullptr;
+  }
+
   OIDN_API void oidnRetainBuffer(OIDNBuffer bufferC)
   {
     Buffer* buffer = reinterpret_cast<Buffer*>(bufferC);
@@ -745,6 +860,80 @@ OIDN_API_NAMESPACE_BEGIN
         return buffer->getPtr();
     OIDN_CATCH_DEVICE(buffer)
     return nullptr;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Texture
+  // -----------------------------------------------------------------------------------------------
+
+  OIDN_API OIDNTexture oidnNewSharedTextureFromD3D12(OIDNDevice deviceC, ID3D12Resource* resource,
+                                                     int numChannels)
+  {
+    Device* device = reinterpret_cast<Device*>(deviceC);
+    OIDN_TRY
+      checkHandle(deviceC);
+      OIDN_LOCK_DEVICE(device);
+      device->checkCommitted();
+      if (device->getType() != DeviceType::D3D12)
+        throw Exception(Error::InvalidOperation, "device is not a D3D12 device");
+      if (resource == nullptr)
+        throw Exception(Error::InvalidArgument, "D3D12 resource is null");
+      Ref<Texture> texture = device->newNativeTexture(resource, numChannels);
+      return reinterpret_cast<OIDNTexture>(texture.detach());
+    OIDN_CATCH_DEVICE(device)
+    return nullptr;
+  }
+
+  OIDN_API OIDNTexture oidnNewSharedTextureFromVulkan(OIDNDevice deviceC, VkImageView_T* imageView,
+                                                      VkImage_T* image, int format,
+                                                      size_t width, size_t height, int numChannels)
+  {
+    Device* device = reinterpret_cast<Device*>(deviceC);
+    OIDN_TRY
+      checkHandle(deviceC);
+      OIDN_LOCK_DEVICE(device);
+      device->checkCommitted();
+      if (device->getType() != DeviceType::Vulkan)
+        throw Exception(Error::InvalidOperation, "device is not a Vulkan device");
+      if (imageView == nullptr || image == nullptr)
+        throw Exception(Error::InvalidArgument, "Vulkan image or image view is null");
+      Ref<Texture> texture = device->newNativeTexture(imageView, image, format, width, height, numChannels);
+      return reinterpret_cast<OIDNTexture>(texture.detach());
+    OIDN_CATCH_DEVICE(device)
+    return nullptr;
+  }
+
+  OIDN_API OIDNTexture oidnNewSharedTextureFromWin32Handle(OIDNDevice deviceC,
+                                                           OIDNExternalMemoryTypeFlags handleTypeC,
+                                                           void* handle, const void* name,
+                                                           OIDNTextureFormat formatC,
+                                                           size_t width, size_t height, int numChannels)
+  {
+    Device* device = reinterpret_cast<Device*>(deviceC);
+    OIDN_TRY
+      checkHandle(deviceC);
+      OIDN_LOCK_DEVICE(device);
+      device->checkCommitted();
+      if ((!handle && !name) || (handle && name))
+        throw Exception(Error::InvalidArgument, "exactly one of the external memory handle and name must be non-null");
+      const ExternalMemoryTypeFlags handleType = static_cast<ExternalMemoryTypeFlags>(handleTypeC);
+      const TextureFormat format = static_cast<TextureFormat>(formatC);
+      Ref<Texture> texture = device->newExternalTexture(handleType, handle, name, format, width, height, numChannels);
+      return reinterpret_cast<OIDNTexture>(texture.detach());
+    OIDN_CATCH_DEVICE(device)
+    return nullptr;
+  }
+
+  OIDN_API void oidnRetainTexture(OIDNTexture textureC)
+  {
+    Texture* texture = reinterpret_cast<Texture*>(textureC);
+    retainObject(texture);
+  }
+
+  OIDN_API void oidnReleaseTexture(OIDNTexture textureC)
+  {
+    Texture* texture = reinterpret_cast<Texture*>(textureC);
+    releaseObject(texture);
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -907,14 +1096,19 @@ OIDN_API_NAMESPACE_BEGIN
     OIDN_CATCH_DEVICE(filter)
   }
 
-  OIDN_API void oidnUnsetFilterImage(OIDNFilter filterC, const char* name)
+  OIDN_API void oidnSetFilterTexture(OIDNFilter filterC, const char* name, OIDNTexture textureC,
+                                     size_t x, size_t y, size_t width, size_t height)
   {
     Filter* filter = reinterpret_cast<Filter*>(filterC);
     OIDN_TRY
       checkHandle(filterC);
       OIDN_LOCK_DEVICE(filter);
       checkString(name);
-      filter->unsetImage(name);
+      checkHandle(textureC);
+      Ref<Texture> texture = reinterpret_cast<Texture*>(textureC);
+      if (texture->getDevice() != filter->getDevice())
+        throw Exception(Error::InvalidArgument, "the specified objects are bound to different devices");
+      filter->setImage(name, makeRef<Image>(texture, x, y, width, height));
     OIDN_CATCH_DEVICE(filter)
   }
 
@@ -939,17 +1133,6 @@ OIDN_API_NAMESPACE_BEGIN
       OIDN_LOCK_DEVICE(filter);
       checkString(name);
       filter->updateData(name);
-    OIDN_CATCH_DEVICE(filter)
-  }
-
-  OIDN_API void oidnUnsetFilterData(OIDNFilter filterC, const char* name)
-  {
-    Filter* filter = reinterpret_cast<Filter*>(filterC);
-    OIDN_TRY
-      checkHandle(filterC);
-      OIDN_LOCK_DEVICE(filter);
-      checkString(name);
-      filter->unsetData(name);
     OIDN_CATCH_DEVICE(filter)
   }
 
@@ -1022,6 +1205,42 @@ OIDN_API_NAMESPACE_BEGIN
     return 0;
   }
 
+  OIDN_API void oidnSetFilterFloat2(OIDNFilter filterC, const char* name, float x, float y)
+  {
+    Filter* filter = reinterpret_cast<Filter*>(filterC);
+    OIDN_TRY
+      checkHandle(filterC);
+      OIDN_LOCK_DEVICE(filter);
+      checkString(name);
+      filter->setFloat2(name, x, y);
+    OIDN_CATCH_DEVICE(filter)
+  }
+
+  OIDN_API void oidnGetFilterFloat2(OIDNFilter filterC, const char* name, float* x, float* y)
+  {
+    Filter* filter = reinterpret_cast<Filter*>(filterC);
+    OIDN_TRY
+      checkHandle(filterC);
+      OIDN_LOCK_DEVICE(filter);
+      checkString(name);
+      float vx = 0.f, vy = 0.f;
+      filter->getFloat2(name, vx, vy);
+      if (x) *x = vx;
+      if (y) *y = vy;
+    OIDN_CATCH_DEVICE(filter)
+  }
+
+  OIDN_API void oidnUnsetFilterParam(OIDNFilter filterC, const char* name)
+  {
+    Filter* filter = reinterpret_cast<Filter*>(filterC);
+    OIDN_TRY
+      checkHandle(filterC);
+      OIDN_LOCK_DEVICE(filter);
+      checkString(name);
+      filter->unset(name);
+    OIDN_CATCH_DEVICE(filter)
+  }
+
   OIDN_API void oidnSetFilterProgressMonitorFunction(OIDNFilter filterC,
                                                      OIDNProgressMonitorFunction func, void* userPtr)
   {
@@ -1084,6 +1303,60 @@ OIDN_API_NAMESPACE_BEGIN
       // Output the completion event (optional)
       if (doneEvent != nullptr)
         device->getDoneEvent(*doneEvent);
+    OIDN_CATCH_DEVICE(filter)
+  }
+
+  OIDN_API void oidnExecuteD3D12FilterAsync(OIDNFilter filterC, ID3D12GraphicsCommandList* commandList)
+  {
+    Filter* filter = reinterpret_cast<Filter*>(filterC);
+    OIDN_TRY
+      checkHandle(filterC);
+      OIDN_LOCK_DEVICE(filter);
+
+      // Check whether the filter belongs to a D3D12 device
+      if (filter->getDevice()->getType() != DeviceType::D3D12)
+        throw Exception(Error::InvalidOperation, "filter does not belong to a D3D12 device");
+      D3D12DeviceBase* device = static_cast<D3D12DeviceBase*>(filter->getDevice());
+
+      // Record the filter into the command list, ending the recording even if an error occurs
+      device->beginRecord(commandList);
+      try
+      {
+        filter->execute(SyncMode::Async);
+      }
+      catch (...)
+      {
+        device->endRecord();
+        throw;
+      }
+      device->endRecord();
+    OIDN_CATCH_DEVICE(filter)
+  }
+
+  OIDN_API void oidnExecuteVulkanFilterAsync(OIDNFilter filterC, VkCommandBuffer_T* commandBuffer)
+  {
+    Filter* filter = reinterpret_cast<Filter*>(filterC);
+    OIDN_TRY
+      checkHandle(filterC);
+      OIDN_LOCK_DEVICE(filter);
+
+      // Check whether the filter belongs to a Vulkan device
+      if (filter->getDevice()->getType() != DeviceType::Vulkan)
+        throw Exception(Error::InvalidOperation, "filter does not belong to a Vulkan device");
+      VulkanDeviceBase* device = static_cast<VulkanDeviceBase*>(filter->getDevice());
+
+      // Record the filter into the command buffer, ending the recording even if an error occurs
+      device->beginRecord(commandBuffer);
+      try
+      {
+        filter->execute(SyncMode::Async);
+      }
+      catch (...)
+      {
+        device->endRecord();
+        throw;
+      }
+      device->endRecord();
     OIDN_CATCH_DEVICE(filter)
   }
 

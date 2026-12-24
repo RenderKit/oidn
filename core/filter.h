@@ -18,14 +18,15 @@ OIDN_NAMESPACE_BEGIN
     Device* getDevice() const { return device.get(); }
 
     virtual void setImage(const std::string& name, const Ref<Image>& image) = 0;
-    virtual void unsetImage(const std::string& name) = 0;
     virtual void setData(const std::string& name, const Data& data) = 0;
     virtual void updateData(const std::string& name) = 0;
-    virtual void unsetData(const std::string& name) = 0;
     virtual void setInt(const std::string& name, int value) = 0;
     virtual int getInt(const std::string& name) = 0;
     virtual void setFloat(const std::string& name, float value) = 0;
     virtual float getFloat(const std::string& name) = 0;
+    virtual void setFloat2(const std::string& name, float x, float y) = 0;
+    virtual void getFloat2(const std::string& name, float& x, float& y) = 0;
+    virtual void unset(const std::string& name) = 0;
 
     void setProgressMonitorFunction(ProgressMonitorFunction func, void* userPtr);
 
@@ -35,11 +36,12 @@ OIDN_NAMESPACE_BEGIN
   protected:
     void setParam(int& dst, int src);
     void setParam(bool& dst, int src);
-    void setParam(Quality& dst, Quality src);
+    //void setParam(Quality& dst, Quality src);
+    void checkImageAccess(const Ref<Image>& image); // throws if the device cannot access the image
     void setParam(Ref<Image>& dst, const Ref<Image>& src);
-    void removeParam(Ref<Image>& dst);
+    void unsetParam(Ref<Image>& dst);
     void setParam(Data& dst, const Data& src);
-    void removeParam(Data& dst);
+    void unsetParam(Data& dst);
 
     Ref<Device> device;
 

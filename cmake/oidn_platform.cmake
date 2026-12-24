@@ -27,10 +27,8 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
-  set(CMAKE_CXX_STANDARD 11)
-  set(CMAKE_CXX_STANDARD_REQUIRED ON)
-endif()
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Initialize the compile flags
@@ -71,7 +69,7 @@ if(MSVC)
     append(OIDN_C_CXX_FLAGS "/wd26812")
   elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Intel")
     append(OIDN_C_CXX_FLAGS "/MP")
-    # Disable warning: option '/Qstd=c++11' is not valid for C compilations (CMake bug?)
+    # Disable warning: option '/Qstd=c++17' is not valid for C compilations (CMake bug?)
     append(OIDN_C_CXX_FLAGS "/Qwd10370")
     # Disable diagnostic: loop was not vectorized with "simd"
     append(OIDN_C_CXX_FLAGS "-Qdiag-disable:13379")
@@ -90,7 +88,7 @@ if(MSVC)
   elseif((CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM") AND
          CMAKE_GENERATOR MATCHES "Ninja")
     # Workaround for the following CMake bug when using clang-cl/ICX and Ninja:
-    # 'ninja: error: FindFirstFileExA(Note: including file: C:/Dev/oidn/include/OpenImageDenoise):
+    # 'ninja: error: FindFirstFileExA(Note: including file: include/OpenImageDenoise):
     #  The filename, directory name, or volume label syntax is incorrect.'
     set(CMAKE_CL_SHOWINCLUDES_PREFIX "Note: including file: ")
   endif()

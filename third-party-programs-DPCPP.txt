@@ -1,57 +1,60 @@
-
 The oneAPI DPC++ Compiler can be found here:
 
   https://github.com/intel/llvm
 
 It uses various components with following licenses:
 
-  https://github.com/intel/llvm/blob/master/flang/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/compiler-rt/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/mlir/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/libclc/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/libcxxabi/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/lld/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/cross-project-tests/debuginfo-tests/dexter/LICENSE.txt
-  https://github.com/intel/llvm/blob/master/libc/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/clang-tools-extra/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/clang-tools-extra/clang-tidy/cert/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/clang-tools-extra/clang-tidy/hicpp/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/lldb/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/lldb/third_party/Python/module/ptyprocess-0.6.0/LICENSE
-  https://github.com/intel/llvm/blob/master/lldb/third_party/Python/module/six/LICENSE
-  https://github.com/intel/llvm/blob/master/lldb/third_party/Python/module/pexpect-4.6/LICENSE
-  https://github.com/intel/llvm/blob/master/polly/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/polly/lib/External/isl/LICENSE
-  https://github.com/intel/llvm/blob/master/polly/lib/External/isl/imath/LICENSE
-  https://github.com/intel/llvm/blob/master/polly/tools/GPURuntime/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/sycl/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/llvm-spirv/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/bolt/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/pstl/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/clang/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/llvm/utils/lit/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/llvm/utils/unittest/googletest/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/llvm/utils/unittest/googlemock/LICENSE.txt
-  https://github.com/intel/llvm/blob/master/llvm/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/llvm/include/llvm/Support/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/llvm/lib/Support/BLAKE3/LICENSE
-  https://github.com/intel/llvm/blob/master/llvm/test/YAMLParser/LICENSE.txt
-  https://github.com/intel/llvm/blob/master/libunwind/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/openmp/LICENSE.TXT
-  https://github.com/intel/llvm/blob/master/openmp/runtime/src/thirdparty/ittnotify/LICENSE.txt
-  https://github.com/intel/llvm/blob/master/third-party/benchmark/LICENSE
-  https://github.com/intel/llvm/blob/master/libcxx/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/bolt/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/clang-tools-extra/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/clang-tools-extra/clang-tidy/cert/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/clang/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/compiler-rt/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/cross-project-tests/debuginfo-tests/dexter/LICENSE.txt
+  https://github.com/intel/llvm/blob/v7.2.1/flang-rt/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/flang/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/libc/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/libclc/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/libcxx/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/libcxxabi/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/libsycl/LICENSE.txt
+  https://github.com/intel/llvm/blob/v7.2.1/libunwind/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/lld/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/lldb/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/lldb/source/Plugins/Highlighter/TreeSitter/Rust/tree-sitter-rust/LICENSE
+  https://github.com/intel/llvm/blob/v7.2.1/lldb/source/Plugins/Highlighter/TreeSitter/Swift/tree-sitter-swift/LICENSE
+  https://github.com/intel/llvm/blob/v7.2.1/lldb/tools/lldb-dap/extension/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/llvm-spirv/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/llvm/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/llvm/include/llvm/Support/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/llvm/lib/Support/BLAKE3/LICENSE
+  https://github.com/intel/llvm/blob/v7.2.1/llvm/test/YAMLParser/LICENSE.txt
+  https://github.com/intel/llvm/blob/v7.2.1/llvm/utils/lit/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/mlir/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/openmp/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/openmp/runtime/src/thirdparty/ittnotify/LICENSE.txt
+  https://github.com/intel/llvm/blob/v7.2.1/orc-rt/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/polly/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/polly/lib/External/isl/LICENSE
+  https://github.com/intel/llvm/blob/v7.2.1/polly/lib/External/isl/imath/LICENSE
+  https://github.com/intel/llvm/blob/v7.2.1/sycl/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/sycl/doc/design/spirv-extensions/targets/LICENSE
+  https://github.com/intel/llvm/blob/v7.2.1/third-party/benchmark/LICENSE
+  https://github.com/intel/llvm/blob/v7.2.1/third-party/boost-math/LICENSE
+  https://github.com/intel/llvm/blob/v7.2.1/third-party/unittest/googlemock/LICENSE.txt
+  https://github.com/intel/llvm/blob/v7.2.1/third-party/unittest/googletest/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/unified-runtime/LICENSE.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/xptifw/basic_test/external/LICENSE.txt
 
 The following people and companies contributed to the LLVM project:
 
-  https://github.com/intel/llvm/blob/master/compiler-rt/CREDITS.TXT
-  https://github.com/intel/llvm/blob/master/libclc/CREDITS.TXT
-  https://github.com/intel/llvm/blob/master/libcxxabi/CREDITS.TXT
-  https://github.com/intel/llvm/blob/master/polly/CREDITS.txt
-  https://github.com/intel/llvm/blob/master/pstl/CREDITS.txt
-  https://github.com/intel/llvm/blob/master/llvm/CREDITS.TXT
-  https://github.com/intel/llvm/blob/master/openmp/CREDITS.txt
-  https://github.com/intel/llvm/blob/master/libcxx/CREDITS.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/compiler-rt/CREDITS.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/libclc/CREDITS.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/libcxx/CREDITS.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/libcxxabi/CREDITS.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/llvm/CREDITS.TXT
+  https://github.com/intel/llvm/blob/v7.2.1/openmp/CREDITS.txt
+  https://github.com/intel/llvm/blob/v7.2.1/polly/CREDITS.txt
 
 ==============================================================================
 Software from third parties included in the LLVM Project:
@@ -108,3 +111,163 @@ CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE
 SOFTWARE.
+
+==============================================================================
+Software from third parties included in the DPC++ runtime libraries:
+==============================================================================
+
+Unified Memory Framework (UMF)
+  https://github.com/oneapi-src/unified-memory-framework
+
+Licensed under the Apache License v2.0 with LLVM Exceptions, the text of which is
+included in third-party-programs.txt for the oneAPI DPC++ Compiler.
+
+------------------------------------------------------------------------------
+
+oneAPI Level Zero Loader
+  https://github.com/oneapi-src/level-zero
+  Copyright (C) 2019-2026 Intel Corporation
+
+emhash
+  https://github.com/ktprime/emhash
+  Copyright (c) 2021-2025 Huang Yuanbing & bailuzhou AT 163.com
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Portable Hardware Locality (hwloc)
+  https://github.com/open-mpi/hwloc
+
+SPDX-License-Identifier: BSD-3-Clause
+
+Copyright © 2004-2006 The Trustees of Indiana University and Indiana University Research and Technology Corporation.  All rights reserved.
+Copyright © 2004-2005 The University of Tennessee and The University of Tennessee Research Foundation.  All rights reserved.
+Copyright © 2004-2005 High Performance Computing Center Stuttgart, University of Stuttgart.  All rights reserved.
+Copyright © 2004-2005 The Regents of the University of California. All rights reserved.
+Copyright © 2009      CNRS
+Copyright © 2009-2016 Inria.  All rights reserved.
+Copyright © 2009-2015 Université Bordeaux
+Copyright © 2009-2015 Cisco Systems, Inc.  All rights reserved.
+Copyright © 2009-2012 Oracle and/or its affiliates.  All rights reserved.
+Copyright © 2010      IBM
+Copyright © 2010      Jirka Hladky
+Copyright © 2012      Aleksej Saushev, The NetBSD Foundation
+Copyright © 2012      Blue Brain Project, EPFL. All rights reserved.
+Copyright © 2013-2014 University of Wisconsin-La Crosse. All rights reserved.
+Copyright © 2015      Research Organization for Information Science and Technology (RIST). All rights reserved.
+Copyright © 2015-2016 Intel, Inc.  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+3. The name of the author may not be used to endorse or promote products
+   derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+hwloc/base64.c is distributed under the ISC license:
+
+Copyright © 2012-2018 Inria.  All rights reserved.
+
+Copyright (c) 1996 by Internet Software Consortium.
+
+Permission to use, copy, modify, and distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND INTERNET SOFTWARE CONSORTIUM DISCLAIMS
+ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL INTERNET SOFTWARE
+CONSORTIUM BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
+DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
+PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
+ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+SOFTWARE.
+
+Portions Copyright (c) 1995 by International Business Machines, Inc.
+
+International Business Machines, Inc. (hereinafter called IBM) grants
+permission under its copyrights to use, copy, modify, and distribute this
+Software with or without fee, provided that the above copyright notice and
+all paragraphs of this notice appear in all copies, and that the name of IBM
+not be used in connection with the marketing of any product incorporating
+the Software or modifications thereof, without specific, written prior
+permission.
+
+To the extent it has a right to do so, IBM grants an immunity from suit
+under its patents, if any, for the use, sale or manufacture of products to
+the extent that such products are used for performing Domain Name System
+dynamic updates in TCP/IP networks by means of the Software.  No immunity is
+granted for any product per se or for any other function of any product.
+
+THE SOFTWARE IS PROVIDED "AS IS", AND IBM DISCLAIMS ALL WARRANTIES,
+INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE.  IN NO EVENT SHALL IBM BE LIABLE FOR ANY SPECIAL,
+DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER ARISING
+OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE, EVEN
+IF IBM IS APPRISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+------------------------------------------------------------------------------
+
+Zstandard
+  https://github.com/facebook/zstd
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

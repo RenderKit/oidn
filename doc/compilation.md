@@ -19,58 +19,45 @@ Please note that installing the Git LFS extension is *required* to correctly
 clone the repository. Cloning without Git LFS will seemingly succeed but
 actually some of the files will be invalid and thus compilation will fail.
 
-Intel Open Image Denoise currently supports 64-bit Linux, Windows, and macOS
-operating systems. Before you can build Intel Open Image Denoise you need the
-following basic prerequisites:
+Intel Open Image Denoise currently supports 64-bit Linux and Windows operating
+systems. macOS is not supported yet. Before you can build Intel Open Image
+Denoise you need the following basic prerequisites:
 
 -   [CMake](http://www.cmake.org) 3.15 or newer
 
--   A C++11 compiler (we recommend using a Clang-based compiler but also support
-    GCC and Microsoft Visual Studio 2015 and newer)
+-   A C++17 compiler (we recommend using a Clang-based compiler but also support
+    GCC and Microsoft Visual Studio 2019 and newer)
 
 -   Python 3
 
-To build support for different types of CPUs and GPUs, the following additional
-prerequisites are needed:
-
-#### CPU device: {-}
-
--   [Intel® SPMD Program Compiler (ISPC)](http://ispc.github.io) 1.30.0 or
-    newer. Please obtain a release of ISPC from the
-    [ISPC downloads page](https://ispc.github.io/downloads.html). The build
-    system looks for ISPC in the `PATH` and in the directory right "next to" the
-    checked-out Intel Open Image Denoise sources. For example, if Intel Open
-    Image Denoise is in `~/Projects/oidn`, ISPC will also be searched in
-    `~/Projects/ispc-v1.30.0-linux`. Alternatively set the CMake variable
-    `ISPC_EXECUTABLE` to the location of the ISPC compiler.
-
--   [Intel® Threading Building Blocks](https://github.com/uxlfoundation/oneTBB)
-    (TBB) 2017 or newer
+To build support for GPUs, the following additional prerequisites are needed:
 
 #### SYCL device for Intel GPUs: {-}
 
 -   oneAPI DPC++ Compiler, one of the following versions (other versions might
     work as well but have *not* been validated with Intel Open Image Denoise):
-    -   [oneAPI DPC++ Compiler 7.0.0](https://github.com/intel/llvm/releases/tag/v7.0.0).
-        This is the open source version of the compiler.
+    -   [oneAPI DPC++ Compiler 7.2.0](https://github.com/intel/llvm/releases/tag/v7.2.0)
+        or newer. This is the open source version of the compiler.
+        [Version 7.0.0](https://github.com/intel/llvm/releases/tag/v7.0.0) is the
+        bare minimum, but building with it results in no texture support.
     -   [Intel® oneAPI DPC++/C++ Compiler](https://www.intel.com/content/www/us/en/developer/tools/oneapi/dpc-compiler.html)
-        2025.3 or newer
+        2026.3 or newer
 
 -   _Optional_: Intel® Graphics Offline Compiler for OpenCL™ Code (OCLOC), if
     building with `OIDN_DEVICE_SYCL_AOT` enabled
     -   Windows:
-        Version [2025.3.3 / 32.0.101.8331](https://registrationcenter-download.intel.com/akdlm/IRC_NAS/cb17f6e4-6e61-47c7-bb27-1008b23f1c7b/intel-ocloc-2025.3.3.4_offline.exe)
+        Version [2026.2.3 / 32.0.101.9261](https://registrationcenter-download.intel.com/akdlm/IRC_NAS/46944875-4315-4cd1-b35b-3fbfdeec0f70/intel-ocloc-2026.2.3.5_offline.exe)
         or newer as a
         [standalone component of Intel® oneAPI Toolkits](https://www.intel.com/content/www/us/en/developer/articles/tool/oneapi-standalone-components.html),
         which must be extracted and its contents added to the `PATH`.
         Also included with
-        [Intel® oneAPI Base Toolkit](https://www.intel.com/content/www/us/en/developer/tools/oneapi/toolkits.html#base-kit).
+        [Intel® oneAPI Toolkit](https://www.intel.com/content/www/us/en/developer/tools/oneapi/oneapi-toolkit.html)
+        2026.3 or newer.
 
-    -   Linux: Included with [Intel® software for General Purpose GPU capabilities](https://dgpu-docs.intel.com)
-        release [LTS 2523.x](https://dgpu-docs.intel.com/releases/LTS-release-notes.html#release-2025-12-11) or newer
-        (install at least `intel-opencl-icd` on Ubuntu, `intel-ocloc` on RHEL or SLES).
-        For more recent versions please refer to
-        [Intel® Graphics Compute Runtime for oneAPI Level Zero and OpenCL™ Driver](https://github.com/intel/compute-runtime).
+    -   Linux: Included with
+        [Intel® Graphics Compute Runtime for oneAPI Level Zero and OpenCL™ Driver](https://github.com/intel/compute-runtime)
+        [26.44.40734.8](https://github.com/intel/compute-runtime/releases/tag/26.44.40734.8)
+        or newer (install at least the `intel-ocloc` package).
 
 -   If using Intel® oneAPI DPC++/C++ Compiler:
     [CMake](http://www.cmake.org) 3.25.2 or newer
@@ -78,36 +65,14 @@ prerequisites are needed:
 -   [Ninja](https://ninja-build.org) or Make as the CMake generator. The Visual
     Studio generator is *not* supported.
 
-#### CUDA device for NVIDIA GPUs: {-}
-
--   [CMake](http://www.cmake.org) 3.18 or newer
-
--   [NVIDIA CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit) 12.8 or newer
-
-#### HIP device for AMD GPUs: {-}
-
--   [CMake](http://www.cmake.org) 3.21 or newer
-
--   [Ninja](https://ninja-build.org) or Make as the CMake generator. The Visual
-    Studio generator is *not* supported.
-
--   [AMD ROCm (HIP SDK)](https://rocm.docs.amd.com) v6.4.2 or newer.
-
-#### Metal device for Apple GPUs: {-}
-
--   [CMake](http://www.cmake.org) 3.21 or newer
-
--   [Xcode](https://developer.apple.com/xcode/) 15.0 or newer
-
 Depending on your operating system, you can install some required dependencies
-(e.g., TBB) using `yum` or `apt-get` on Linux, [Homebrew](https://brew.sh) or
-[MacPorts](https://www.macports.org) on macOS, and [`vcpkg`](https://vcpkg.io)
-on Windows. For the other dependencies please download the necessary packages
-or installers and follow the included instructions.
+using `yum` or `apt-get` on Linux, and [`vcpkg`](https://vcpkg.io) on Windows.
+For the other dependencies please download the necessary packages or installers
+and follow the included instructions.
 
 
-Compiling on Linux/macOS
-------------------------
+Compiling on Linux
+------------------
 
 If you are building with SYCL support on Linux, make sure that the DPC++
 compiler is properly set up. The open source oneAPI DPC++ Compiler can be
@@ -119,10 +84,10 @@ Alternatively, if you have installed Intel® oneAPI DPC++/C++ Compiler instead,
 you can set up the compiler by sourcing the `vars.sh` script in the `env`
 directory of the compiler install directory, for example,
 
-    source /opt/intel/oneAPI/compiler/latest/env/vars.sh
+    source /opt/intel/oneapi/compiler/latest/env/vars.sh
 
 This script will put the `icx` and `icpx` compiler executables from the
-Intel(R) oneAPI DPC++/C++ Compiler in your `PATH`.
+Intel® oneAPI DPC++/C++ Compiler in your `PATH`.
 
 -   Create a build directory, and go into it using a command prompt
 
@@ -137,20 +102,19 @@ Intel(R) oneAPI DPC++/C++ Compiler in your `PATH`.
 
         cmake -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ ..
 
-    If you are building with SYCL support, you must set the DPC++ compiler
-    (`clang`/`clang++` or `icx`/`icpx`) as the C/C++ compiler here. Note that
-    the compiler variables cannot be changed after the first `cmake` or `ccmake`
-    run.
+    If you are building with SYCL support, which is enabled by default, you must
+    set the DPC++ compiler (`clang`/`clang++` or `icx`/`icpx`) as the C/C++
+    compiler here. Note that the compiler variables cannot be changed after the
+    first `cmake` or `ccmake` run.
 
 -   Open the CMake configuration dialog
 
         ccmake ..
 
 -   Make sure to properly set the build mode and enable the components and
-    options you need. By default only CPU support is built, so SYCL and other
-    device support must be enabled manually (e.g. with the `OIDN_DEVICE_SYCL`
-    option). Then type 'c'onfigure and 'g'enerate. When back on the command
-    prompt, build the library using
+    options you need. By default only SYCL device support is built. Then type
+    'c'onfigure and 'g'enerate. When back on the command prompt, build the
+    library using
 
         ninja
 
@@ -190,20 +154,19 @@ all devices can be built using the Visual Studio generator (e.g. SYCL).
 
         cmake -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ ..
 
-    If you are building with SYCL support, you must set the DPC++ compiler
-    (`clang`/`clang++` or `icx`) as the C/C++ compiler here. Note that
-    the compiler variables cannot be changed after the first `cmake` or
-    `cmake-gui` run.
+    If you are building with SYCL support, which is enabled by default, you must
+    set the DPC++ compiler (`clang`/`clang++` or `icx`) as the C/C++ compiler
+    here. Note that the compiler variables cannot be changed after the first
+    `cmake` or `cmake-gui` run.
 
 -   Open the CMake GUI (`cmake-gui.exe`)
 
         cmake-gui ..
 
 -   Make sure to properly set the build mode and enable the components and
-    options you need. By default only CPU support is built, so SYCL and other
-    device support must be enabled manually (e.g. `OIDN_DEVICE_SYCL` option).
-    Then click on Configure and Generate. When back on the command prompt, build
-    the library using
+    options you need. By default only SYCL device support is built. Then click on
+    Configure and Generate. When back on the command prompt, build the library
+    using
 
         ninja
 
@@ -215,11 +178,10 @@ The following list describes the options that can be configured in CMake:
 
 - `CMAKE_BUILD_TYPE`: Can be used to switch between Debug mode
   (Debug), Release mode (Release) (default), and Release mode with
-  enabled assertions and debug symbols (RelWithDebInfo).
+  debug symbols (RelWithDebInfo).
 
-- `OIDN_STATIC_LIB`: Build Open Image Denoise as a static (if only CPU support
-  is enabled) or a hybrid static/shared (if GPU support is enabled as well)
-  library.
+- `OIDN_STATIC_LIB`: Build Open Image Denoise as a hybrid static/shared library
+  (OFF by default).
 
 - `OIDN_LIBRARY_NAME`: Specifies the base name of the Open Image Denoise
   library files (`OpenImageDenoise` by default).
@@ -231,9 +193,7 @@ The following list describes the options that can be configured in CMake:
   symbols inside. This is also added as an outer namespace for the C++ wrapper
   API. By default no namespace is used and plain C symbols are exported.
 
-- `OIDN_DEVICE_CPU`: Enable CPU device support (ON by default).
-
-- `OIDN_DEVICE_SYCL`: Enable SYCL device support for Intel GPUs (OFF by
+- `OIDN_DEVICE_SYCL`: Enable SYCL device support for Intel GPUs (ON by
   default).
 
 - `OIDN_DEVICE_SYCL_AOT`: Enable ahead-of-time (AOT) compilation for SYCL
@@ -241,42 +201,24 @@ The following list describes the options that can be configured in CMake:
   build time and increases binary size but decreases initialization time
   at runtime.
 
-- `OIDN_DEVICE_CUDA`: Enable CUDA device support for NVIDIA GPUs (OFF by
-  default).
-
-- `OIDN_DEVICE_CUDA_API`: Use the CUDA driver API (`Driver`, default), the
-  static CUDA runtime library (`RuntimeStatic`), or the shared CUDA runtime
-  library (`RuntimeShared`).
-
-- `OIDN_DEVICE_HIP`: Enable HIP device support for AMD GPUs (OFF by
-  default).
-
-- `OIDN_DEVICE_METAL`: Enable Metal device support for Apple GPUs (OFF by
-  default).
-
-- `OIDN_FILTER_RT`: Include the trained weights of the `RT` filter in the build
-  (ON by default). Turning this OFF significantly decreases the size of the
-  library binary, while the filter remains functional if the weights are set by
-  the user at runtime.
-
-- `OIDN_FILTER_RTLIGHTMAP`: Include the trained weights of the `RTLightmap`
-  filter in the build (ON by default).
+- `OIDN_FILTER_RT`: Include the trained weights of the
+  `RTViewportSpatialDenoise` and `RTViewportTemporalDenoiseUpscale` filters in
+  the build (ON by default). Turning this OFF significantly decreases the size
+  of the library binary, while the filters remain functional if the weights are
+  set by the user at runtime.
 
 - `OIDN_APPS`: Enable building example and test applications (ON by default).
 
 - `OIDN_APPS_OPENIMAGEIO`: Enable [OpenImageIO](http://openimageio.org/) 2.1 or
   later support in the example and test applications to be able to load/save
-  OpenEXR, PNG, and other image file formats (OFF by default).
+  PNG and other image file formats besides PFM, PHM, and OpenEXR (OFF by
+  default).
 
-- `OIDN_INSTALL_DEPENDENCIES`: Enable installing the dependencies (e.g. TBB,
-  SYCL runtime) as well.
+- `OIDN_INSTALL_DEPENDENCIES`: Enable installing the dependencies (e.g. SYCL
+  runtime) as well (OFF by default).
 
 - `OIDN_DEPENDENTLOADFLAG`: Value for `DEPENDENTLOADFLAG` linker flag on
   Windows. For more information, see [SECURITY.md](SECURITY.md#security-considerations)
-
-- `TBB_ROOT`: The path to the TBB installation (autodetected by default).
-
-- `ROCM_PATH`: The path to the ROCm installation (autodetected by default).
 
 - `OpenImageIO_ROOT`: The path to the OpenImageIO installation (autodetected by
   default).

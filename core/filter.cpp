@@ -16,6 +16,9 @@ OIDN_NAMESPACE_BEGIN
 
   void Filter::setProgressMonitorFunction(ProgressMonitorFunction func, void* userPtr)
   {
+    if (func && !device->isProgressMonitorSupported())
+      throw Exception(Error::InvalidOperation, "progress monitor is not supported by the device");
+
     progressFunc = func;
     progressUserPtr = userPtr;
   }
@@ -32,28 +35,34 @@ OIDN_NAMESPACE_BEGIN
     dst = src;
   }
 
+  /*
   void Filter::setParam(Quality& dst, Quality src)
   {
     dirtyParam |= dst != src;
     dst = src;
   }
+  */
 
-  void Filter::setParam(Ref<Image>& dst, const Ref<Image>& src)
+  void Filter::checkImageAccess(const Ref<Image>& image)
   {
-    // Check whether the image is accessible by the device
-    if (src && *src && !device->isSystemMemorySupported())
+    if (image && *image && !image->isTexture() && !device->isSystemMemorySupported())
     {
-      const Storage storage = src->getBuffer() ? src->getBuffer()->getStorage()
-                                               : device->getPtrStorage(src->getPtr());
+      const Storage storage = image->getBuffer() ? image->getBuffer()->getStorage()
+                                                 : device->getPtrStorage(image->getPtr());
       if (storage == Storage::Undefined)
         throw Exception(Error::InvalidArgument, "image data not accessible by the device, please use OIDNBuffer or device allocator for storage");
     }
+  }
+
+  void Filter::setParam(Ref<Image>& dst, const Ref<Image>& src)
+  {
+    checkImageAccess(src);
 
     // The image parameter is *not* dirty if only the pointer and/or strides change (except to/from nullptr)
     dirtyParam |= (!dst && src && *src) || (dst && (!src || !(*src))) ||
                   (dst && src && *src &&
                    ((dst->getW() != src->getW()) || (dst->getH() != src->getH()) ||
-                    (dst->getFormat() != src->getFormat())));
+                    (dst->getFormat() != src->getFormat()) || (dst->isTexture() != src->isTexture())));
 
     if (src && *src)
       dst = src;
@@ -61,7 +70,7 @@ OIDN_NAMESPACE_BEGIN
       dst = nullptr;
   }
 
-  void Filter::removeParam(Ref<Image>& dst)
+  void Filter::unsetParam(Ref<Image>& dst)
   {
     dirtyParam |= bool(dst);
     dst = nullptr;
@@ -77,7 +86,7 @@ OIDN_NAMESPACE_BEGIN
     dst = src;
   }
 
-  void Filter::removeParam(Data& dst)
+  void Filter::unsetParam(Data& dst)
   {
     dirtyParam |= dst;
     dst = Data();

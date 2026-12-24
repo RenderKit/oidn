@@ -1,7 +1,7 @@
 .*
 !.gitignore
 !.github
-venv/
+/.venv/
 
 *~
 *.autosave
@@ -90,6 +90,13 @@ Thumbs.db
 
 # Dependencies
 /deps
+
+# Misc
+/training/data
+/training/results
+/doc/oidn-doc
+/dump*
+*.npy
 
 # Generated files (only left over from versions which generated them into the source tree)
 include/OpenImageDenoise/config.h

@@ -183,11 +183,12 @@ OIDN_NAMESPACE_BEGIN
       checkError(hipSetDevice(deviceID));
 
     // Set device properties
-    tensorDataType = DataType::Float16;
-    weightDataType = DataType::Float16;
-    tensorLayout   = TensorLayout::hwc;
-    weightLayout   = TensorLayout::ohwi;
-    tensorBlockC   = (arch == HIPArch::DL) ? 32 : 8;
+    floatTensorTraits.actDataType    = DataType::Float16;
+    floatTensorTraits.weightDataType = DataType::Float16;
+    floatTensorTraits.biasDataType   = DataType::Float16;
+    floatTensorTraits.actLayout      = TensorLayout::hwc;
+    floatTensorTraits.weightLayout   = TensorLayout::ohwi;
+    floatTensorTraits.BC             = (arch == HIPArch::DL) ? 32 : 8;
 
     managedMemorySupported = prop.managedMemory;
 

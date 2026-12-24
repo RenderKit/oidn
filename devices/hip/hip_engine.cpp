@@ -176,7 +176,7 @@ OIDN_NAMESPACE_BEGIN
 
   Ref<InputProcess> HIPEngine::newInputProcess(const InputProcessDesc& desc)
   {
-    switch (device->getTensorBlockC())
+    switch (device->getTensorTraits(DataType::Float16).BC)
     {
     case 8:
       return makeRef<GPUInputProcess<HIPEngine, half, TensorLayout::hwc,  8>>(this, desc);

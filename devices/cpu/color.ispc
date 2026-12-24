@@ -11,8 +11,7 @@ static const uniform float HDR_Y_MAX = 65504.f; // maximum HDR value
 
 static void TransferFunction_Constructor(uniform TransferFunction* uniform self)
 {
-  self->inputScale   = 1.f;
-  self->outputScale  = 1.f;
+  self->exposure     = 1.f;
 
   self->normScale    = 1.f;
   self->rcpNormScale = 1.f;

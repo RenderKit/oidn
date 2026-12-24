@@ -1,6 +1,90 @@
 Version History
 ---------------
 
+### Changes in v3.0.0-alpha:
+
+-   Switched to a significantly improved, kernel prediction based denoising
+    algorithm, delivering major image quality and performance improvements
+-   Replaced the `RT` and `RTLightmap` filters with three groups of filters:
+    *viewport* filters for interactive and real-time rendering, *final frame*
+    filters for offline rendering, and a *lightmap* filter (`RTLightmapDenoise`)
+    for denoising precomputed lightmaps
+-   Added the viewport filters `RTViewportSpatialDenoise`, which denoises a
+    single frame on its own, and `RTViewportTemporalDenoiseUpscale`, which
+    denoises a sequence of frames using a temporal history and optionally
+    upscales the result at the same time (by a factor of 1x to 3x)
+-   Added the `diffuseAlbedo`, `specularAlbedo`, `roughness`, `depth`, and
+    `motion` input images, which are used by the temporal filter
+-   Added the `hwDepth` and `invertedDepth` filter parameters, which make the
+    temporal filter take the `depth` image as hardware depth, as stored in a
+    depth buffer, either inverted (reverse-Z) or not, instead of linear depth
+-   Added the `cameraNear`, `cameraFar`, `jitterOffset`, `motionScale`, and
+    `resetHistory` filter parameters, which are used by the temporal filter and
+    can be changed per frame without rebuilding the filter
+-   Added support for denoising images with 1 to 4 channels, where the 4th
+    channel is intended for the alpha channel
+-   Added `OIDN_FORMAT_FLOAT3_ALIGNED` and `OIDN_FORMAT_HALF3_ALIGNED` to
+    improve performance for 3-channel images
+-   Added the `oidnSetFilterFloat2` and `oidnGetFilterFloat2` API functions for
+    setting and getting 2D float vector filter parameters
+-   Replaced the `inputScale` filter parameter with `exposure`, which is applied
+    only to color images (both HDR and LDR). It can be set either to a value or to
+    a 1x1 image in a buffer or texture, which avoids reading back an exposure
+    computed on the GPU
+-   Added support for storing the images of filters in textures imported from
+    graphics APIs, which avoids copying them to and from buffers, with the new
+    `OIDNTexture` type and the `oidnNewSharedTextureFromWin32Handle` and
+    `oidnSetFilterTexture` API functions. Currently this is supported only by
+    SYCL devices on Windows, which can be queried with the `textureSupported`
+    device parameter
+-   Added support for importing external semaphores on SYCL devices
+-   Merged the `oidnUnsetFilterImage` and `oidnUnsetFilterData` API functions into
+    a single generic `oidnUnsetFilterParam`
+-   Removed the `hdr` filter parameter; HDR and LDR color images are now treated
+    equally, so it is not necessary to specify which one the main input is
+-   Removed support for the sRGB input mode (the `srgb` filter parameter)
+-   The `quality`, `maxMemoryMB`, `tileAlignment`, and `tileOverlap` filter
+    parameters are not supported by the viewport filters, and the `OIDNQuality`
+    type is currently not available
+-   Removed support for Intel GPUs without XMX (Intel® Xe Matrix Extensions),
+    e.g. Xe-LP and Xe-LPG based ones. Only Intel GPUs with XMX are supported,
+    both dedicated and integrated
+-   Removed the API functions that were deprecated in v2.0 (e.g.
+    `oidnSetFilter1i`, `oidnRemoveFilterImage`)
+-   `oidnSetDeviceUInt`, `oidnGetDeviceUInt`, and `oidnGetPhysicalDeviceUInt` are
+    now regular library functions instead of inline functions, thus applications
+    must be recompiled against the new headers
+-   Setting or unsetting an unknown or type-mismatched parameter of a device or
+    filter now raises an error instead of only printing a warning
+-   The byte offset and the pixel and row strides of an image must now be
+    multiples of the size of a channel value (4 bytes for `FLOAT` and 2 bytes for
+    `HALF` formats), and the image data must be aligned to it; otherwise setting
+    the image raises an error
+-   The data of an image (including its row and pixel padding) must not exceed
+    4 GB; setting a larger image raises an error
+-   Upgraded to C++17
+
+#### Known issues and limitations:
+
+-   The OIDN 3.0 API is not stable yet. It is subject to change until the final
+    release.
+-   Only the viewport filters are implemented so far; the final frame and
+    lightmap filters will be added during the alpha stage.
+-   Currently only Intel GPUs with XMX are supported, and only on x64 systems
+    running Windows or Linux. The CPU and Metal backends, and support for GPUs
+    from other vendors, will be re-added before the final release.
+-   Not all combinations of input buffers are supported yet, and neither are
+    `cleanAux` and prefiltering.
+-   The included denoising models are still work-in-progress, and quality
+    improvements are planned.
+-   Specular motion vectors are not supported yet but will be added later.
+-   The viewport filters denoise the whole image at once instead of splitting it
+    into tiles, so very high resolutions may require a large amount of memory.
+-   The viewport filters process color images in half precision, even if these
+    are stored in a `FLOAT` format, and clamp values greater than 65504.
+-   Currently only one Xe-Stack is used on GPUs with multiple Xe-Stacks (Intel®
+    Data Center GPU Max Series).
+
 ### Changes in v2.5.2:
 
 -   Added the `OIDN_DEVICE_CPU_AMX` environment variable, which can be set to 0

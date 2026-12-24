@@ -8,21 +8,44 @@
 OIDN_NAMESPACE_BEGIN
 namespace math {
 
+  // Vector of N components named x, y, z, w, which can be indexed as well (generic code indexes with
+  // compile-time constants, which select the component without any branches)
+  template<int N, typename T>
+  struct vec;
+
   template<typename T>
-  struct vec2
+  struct vec<1, T>
+  {
+    T x;
+
+    oidn_host_device_inline vec() {}
+    oidn_host_device_inline vec(T x) : x(x) {}
+
+    template<typename U>
+    oidn_host_device_inline vec(vec<1, U> v) : x(v.x) {}
+
+    oidn_host_device_inline T& operator [](int i) { return x; }
+    oidn_host_device_inline const T& operator [](int i) const { return x; }
+  };
+
+  template<typename T>
+  struct vec<2, T>
   {
     T x, y;
 
-    oidn_host_device_inline vec2() {}
-    oidn_host_device_inline vec2(T x) : x(x), y(x) {}
-    oidn_host_device_inline vec2(T x, T y) : x(x), y(y) {}
+    oidn_host_device_inline vec() {}
+    oidn_host_device_inline vec(T x) : x(x), y(x) {}
+    oidn_host_device_inline vec(T x, T y) : x(x), y(y) {}
 
     template<typename U>
-    oidn_host_device_inline vec2(vec2<U> v) : x(v.x), y(v.y) {}
+    oidn_host_device_inline vec(vec<2, U> v) : x(v.x), y(v.y) {}
+
+    oidn_host_device_inline T& operator [](int i) { return (i == 0) ? x : y; }
+    oidn_host_device_inline const T& operator [](int i) const { return (i == 0) ? x : y; }
 
   #if defined(OIDN_COMPILE_SYCL)
     template<typename U = T, enable_if_t<esimd::detail::is_simd_type_v<U>, bool> = true>
-    oidn_inline void merge(const vec2& val, simd_mask<U::length> mask)
+    oidn_inline void merge(const vec& val, simd_mask<U::length> mask)
     {
       x.merge(val.x, mask);
       y.merge(val.y, mask);
@@ -38,20 +61,23 @@ namespace math {
   };
 
   template<typename T>
-  struct vec3
+  struct vec<3, T>
   {
     T x, y, z;
 
-    oidn_host_device_inline vec3() {}
-    oidn_host_device_inline vec3(T x) : x(x), y(x), z(x) {}
-    oidn_host_device_inline vec3(T x, T y, T z) : x(x), y(y), z(z) {}
+    oidn_host_device_inline vec() {}
+    oidn_host_device_inline vec(T x) : x(x), y(x), z(x) {}
+    oidn_host_device_inline vec(T x, T y, T z) : x(x), y(y), z(z) {}
 
     template<typename U>
-    oidn_host_device_inline vec3(vec3<U> v) : x(v.x), y(v.y), z(v.z) {}
+    oidn_host_device_inline vec(vec<3, U> v) : x(v.x), y(v.y), z(v.z) {}
+
+    oidn_host_device_inline T& operator [](int i) { return (i == 0) ? x : (i == 1) ? y : z; }
+    oidn_host_device_inline const T& operator [](int i) const { return (i == 0) ? x : (i == 1) ? y : z; }
 
   #if defined(OIDN_COMPILE_SYCL)
     template<typename U = T, enable_if_t<esimd::detail::is_simd_type_v<U>, bool> = true>
-    oidn_inline void merge(const vec3& val, simd_mask<U::length> mask)
+    oidn_inline void merge(const vec& val, simd_mask<U::length> mask)
     {
       x.merge(val.x, mask);
       y.merge(val.y, mask);
@@ -68,10 +94,43 @@ namespace math {
   #endif
   };
 
+  template<typename T>
+  struct vec<4, T>
+  {
+    T x, y, z, w;
+
+    oidn_host_device_inline vec() {}
+    oidn_host_device_inline vec(T x) : x(x), y(x), z(x), w(x) {}
+    oidn_host_device_inline vec(T x, T y, T z, T w) : x(x), y(y), z(z), w(w) {}
+
+    template<typename U>
+    oidn_host_device_inline vec(vec<4, U> v) : x(v.x), y(v.y), z(v.z), w(v.w) {}
+
+    oidn_host_device_inline T& operator [](int i)
+    {
+      return (i == 0) ? x : (i == 1) ? y : (i == 2) ? z : w;
+    }
+
+    oidn_host_device_inline const T& operator [](int i) const
+    {
+      return (i == 0) ? x : (i == 1) ? y : (i == 2) ? z : w;
+    }
+  };
+
+  template<typename T> using vec2 = vec<2, T>;
+  template<typename T> using vec3 = vec<3, T>;
+  template<typename T> using vec4 = vec<4, T>;
+
   using vec2f = vec2<float>;
   using vec2i = vec2<int>;
   using vec3f = vec3<float>;
   using vec3i = vec3<int>;
+
+#if defined(OIDN_COMPILE_SYCL)
+  // Vector of N SIMD vectors of W elements
+  template<int N, typename T, int W>
+  using vec_simd = vec<N, simd<T, W>>;
+#endif
 
   #define define_vec_binary_op(name, op)                         \
     template<typename T>                                         \
@@ -269,11 +328,16 @@ namespace math {
 
 } // namespace math
 
+using math::vec;
 using math::vec2;
 using math::vec2f;
 using math::vec2i;
 using math::vec3;
 using math::vec3f;
 using math::vec3i;
+using math::vec4;
+#if defined(OIDN_COMPILE_SYCL)
+using math::vec_simd;
+#endif
 
 OIDN_NAMESPACE_END

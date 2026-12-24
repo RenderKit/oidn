@@ -3,8 +3,6 @@
 ## Copyright 2018 Intel Corporation
 ## SPDX-License-Identifier: Apache-2.0
 
-import os
-
 from config import *
 from util import *
 from dataset import *
@@ -13,36 +11,32 @@ from color import *
 
 def main():
   # Parse the command line arguments
-  cfg = parse_args(description='Compares two feature images using the specified quality metrics.')
+  cfg = parse_args(description='Compares two AOV images using the specified quality metrics.')
 
   # Load the images
   image1, _ = load_image(cfg.input[0])
   image2, _ = load_image(cfg.input[1])
 
-  feature1 = get_image_feature(cfg.input[0])
-  feature2 = get_image_feature(cfg.input[1])
-  if feature1 != feature2:
-    error('cannot compare different features')
+  aov1 = get_aov_from_filename(cfg.input[0])
+  aov2 = get_aov_from_filename(cfg.input[1])
+  if aov1 != aov2:
+    error('cannot compare different AOVs')
 
-  # Load metadata for the images if it exists
-  tonemap_exposure = cfg.exposure if cfg.exposure is not None else 1.
-  if os.path.dirname(cfg.input[0]) == os.path.dirname(cfg.input[1]):
-    metadata = load_image_metadata(os.path.commonprefix(cfg.input))
-    if metadata:
-      tonemap_exposure = metadata['exposure']
-
-  # Convert the images to tensors
-  image1 = image_to_tensor(image1, batch=True)
-  image2 = image_to_tensor(image2, batch=True)
+  # Get the tonemap exposure from the command line or the metadata of the first image if it exists
+  if cfg.exposure is not None:
+    tonemap_exposure = cfg.exposure
+  else:
+    metadata = load_image_metadata(get_image_name_from_filename(cfg.input[0]))
+    tonemap_exposure = metadata.get('exposure', 1.)
 
   # Transform the images to sRGB
-  image1 = transform_feature(image1, feature1, 'srgb', tonemap_exposure)
-  image2 = transform_feature(image2, feature2, 'srgb', tonemap_exposure)
+  image1 = transform_aov(image1, aov1, 'srgb', tonemap_exposure)
+  image2 = transform_aov(image2, aov2, 'srgb', tonemap_exposure)
 
   # Compute the metrics
   metric_str = ''
   for metric in cfg.metric:
-    value = compare_images(image1, image2, metric)
+    value = compare_images(image1.unsqueeze(0), image2.unsqueeze(0), metric)
     if metric_str:
       metric_str += ', '
     metric_str += '%s = %.4f' % (metric, value)

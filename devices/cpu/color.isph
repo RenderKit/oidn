@@ -9,29 +9,25 @@ struct TransferFunction
   vec3f (*uniform forward)(const uniform TransferFunction* uniform self, vec3f y);
   vec3f (*uniform inverse)(const uniform TransferFunction* uniform self, vec3f x);
 
-  // Input and output scales (*not* applied by the forward/inverse functions!)
-  uniform const float* uniform inputScalePtr;
-  uniform float inputScale;
-  uniform float outputScale;
+  // Exposure scale (*not* applied by the forward/inverse functions!)
+  uniform const float* uniform exposurePtr;
+  uniform float exposure;
 
   // Normalization scale (HDR only)
   uniform float normScale;
   uniform float rcpNormScale;
 };
 
-inline uniform float TransferFunction_getInputScale(const uniform TransferFunction* uniform self)
+inline uniform float TransferFunction_getExposure(const uniform TransferFunction* uniform self)
 {
-  return self->inputScalePtr ? *self->inputScalePtr : self->inputScale;
+  return self->exposurePtr ? *self->exposurePtr : self->exposure;
 }
 
+// The output scale undoes the exposure applied to the input (1 / exposure).
 inline uniform float TransferFunction_getOutputScale(const uniform TransferFunction* uniform self)
 {
-  if (self->inputScalePtr)
-  {
-    const uniform float inputScale = *self->inputScalePtr;
-    return (inputScale != 0.f) ? (1.f / inputScale) : 0.f;
-  }
-  return self->outputScale;
+  const uniform float exposure = TransferFunction_getExposure(self);
+  return (exposure != 0.f) ? (1.f / exposure) : 0.f;
 }
 
 // Computes the luminance of an RGB color

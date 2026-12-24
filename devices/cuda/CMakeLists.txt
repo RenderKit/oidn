@@ -85,7 +85,6 @@ add_library(OpenImageDenoise_device_cuda SHARED
 
 set_target_properties(OpenImageDenoise_device_cuda PROPERTIES
   OUTPUT_NAME ${OIDN_LIBRARY_NAME}_device_cuda
-  CXX_STANDARD 17
 )
 if(OIDN_LIBRARY_VERSIONED)
   set_target_properties(OpenImageDenoise_device_cuda PROPERTIES VERSION ${PROJECT_VERSION})
@@ -94,8 +93,6 @@ endif()
 target_include_directories(OpenImageDenoise_device_cuda
   PRIVATE
     ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
-    "${OIDN_ROOT_SOURCE_DIR}/external/cutlass/include"
-    "${OIDN_ROOT_SOURCE_DIR}/external/cutlass/tools/util/include"
 )
 
 if(OIDN_DEVICE_CUDA_API STREQUAL "Driver")

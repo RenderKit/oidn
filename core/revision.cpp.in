@@ -1,0 +1,15 @@
+// Copyright 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
+// Generated at build time by cmake/oidn_revision.cmake
+
+#include "core/revision.h"
+
+OIDN_NAMESPACE_BEGIN
+
+  std::string getRevision()
+  {
+    return "@OIDN_REVISION@";
+  }
+
+OIDN_NAMESPACE_END

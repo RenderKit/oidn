@@ -20,6 +20,14 @@ if(OIDN_DEVICE_SYCL)
   add_subdirectory(sycl)
 endif()
 
+if(OIDN_DEVICE_D3D12)
+  add_subdirectory(d3d12)
+endif()
+
+if(OIDN_DEVICE_VULKAN)
+  add_subdirectory(vulkan)
+endif()
+
 if(OIDN_DEVICE_CUDA)
   # Options
   set(OIDN_DEVICE_CUDA_API "Driver" CACHE STRING "CUDA API to use (Driver, RuntimeStatic, RuntimeShared).")

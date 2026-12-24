@@ -22,24 +22,6 @@ OIDN_NAMESPACE_BEGIN
   inline const std::vector<SYCLDeviceTableEntry> syclDeviceTable =
   {
     {
-      SYCLArch::XeLP_NoDPAS,
-      {
-        0x03000000, // tgllp
-        0x03004000, // rkl
-        0x03008000, // adl-s
-        0x0300c000, // adl-p
-        0x03010000, // adl-n
-        0x03028000, // dg1
-      }
-    },
-    {
-      SYCLArch::XeLPG_NoDPAS,
-      {
-        0x03118000, // mtl-u
-        0x0311c000, // mtl-h
-      }
-    },
-    {
       SYCLArch::XeLPGplus,
       {
         0x03128000, // arl-h
@@ -58,12 +40,6 @@ OIDN_NAMESPACE_BEGIN
       SYCLArch::XeHPC,
       {
         0x030f0000, // pvc-sdv, pvc
-      }
-    },
-    {
-      SYCLArch::XeHPC_NoDPAS,
-      {
-        0x030f4000, // pvc-vg
       }
     },
     #endif

@@ -23,12 +23,21 @@ integrated into most existing or new rendering solutions.
 At the heart of the Intel Open Image Denoise library is a collection of
 efficient deep learning based denoising filters, which were trained to handle
 a wide range of samples per pixel (spp), from 1 spp to almost fully converged.
-Thus it is suitable for both preview and final-frame rendering. The filters can
-denoise images either using only the noisy color (*beauty*) buffer, or, to
-preserve as much detail as possible, can optionally utilize auxiliary feature
-buffers as well (e.g. albedo, normal). Such buffers are supported by most
-renderers as arbitrary output variables (AOVs) or can be usually implemented
-with little effort.
+Thus it is suitable for both preview and final-frame rendering. The filters
+denoise images using the noisy color (*beauty*) buffer together with auxiliary
+feature buffers (e.g. albedo, normal), which help preserve as much detail as
+possible. Such buffers are supported by most renderers as arbitrary output
+variables (AOVs) or can be usually implemented with little effort.
+
+Version 3 introduces a significantly improved, kernel prediction based denoising
+algorithm, which delivers major improvements in both image quality and
+performance. The library provides three groups of filters: *viewport* filters
+for interactive and real-time rendering, *final frame* filters for offline
+rendering, and a *lightmap* filter for denoising precomputed lightmaps.
+
+Version 3 has not been released yet and is currently in the alpha stage. Only
+the viewport filters are implemented so far; the final frame and lightmap
+filters will be added during the alpha stage.
 
 Although the library ships with a set of pre-trained filter models, it is not
 mandatory to use these. To optimize a filter for a specific renderer, sample
@@ -36,27 +45,25 @@ count, content type, scene, etc., it is possible to train the model using the
 included training toolkit and user-provided image datasets.
 
 Intel Open Image Denoise supports a wide variety of CPUs and GPUs from different
-vendors:
+vendors, as listed below. Currently only Intel GPUs are supported; CPU support
+and support for GPUs from other vendors will be re-added before the final
+release.
 
 -   Intel® 64 architecture compatible CPUs (with at least SSE4.1)
 
 -   ARM64 (AArch64) architecture CPUs (e.g. Apple silicon CPUs)
 
--   Intel Xe, Xe2, and Xe3 architecture dedicated and integrated GPUs, including
-    Intel® Arc™ B-Series Graphics, Intel® Arc™ A-Series Graphics,
-    Intel® Arc™ Pro Series Graphics, Intel® Data Center GPU Flex Series,
-    Intel® Data Center GPU Max Series, Intel® Iris® Xe Graphics, Intel® Core™
-    Ultra Processors with Intel® Arc™ Graphics, 11th-14th Gen Intel® Core™
-    processor graphics, and related Intel Pentium® and Celeron® processors
-    (Xe-LP, Xe-LPG, Xe-LPG+, Xe-HPG, Xe-HPC, Xe2-LPG, Xe2-HPG, Xe3-LPG, and
-    Xe3p-XPC microarchitectures)
+-   Intel Xe, Xe2, Xe3, and Xe3p architecture dedicated and integrated GPUs with
+    XMX (Intel® Xe Matrix Extensions) support, including Intel® Arc™ B-Series
+    Graphics, Intel® Arc™ A-Series Graphics, Intel® Arc™ Pro Series Graphics,
+    Intel® Data Center GPU Flex Series, Intel® Data Center GPU Max Series (Linux
+    only), and Intel® Core™ Ultra Processors (Series 2 and newer) with Intel®
+    Arc™ Graphics (Xe-LPG+, Xe-HPG, Xe-HPC, Xe2-LPG, Xe2-HPG, Xe3-LPG, and
+    Xe3p-XPC microarchitectures). XMX support is *required*: Intel GPUs without
+    it, e.g. Xe-LP and Xe-LPG based ones, are not supported anymore
 
--   NVIDIA GPUs with Turing, Ampere, Ada Lovelace, Hopper, and Blackwell
-    architectures
-
--   AMD GPUs with RDNA 2, RDNA 3, RDNA 3.5, and RDNA 4 architectures
-
--   Apple silicon GPUs (M1 and newer)
+-   GPUs from other vendors, including NVIDIA, AMD, and Apple GPUs (*not*
+    available yet; the supported architectures are still to be determined)
 
 It runs on most machines ranging from laptops to workstations and compute nodes
 in HPC systems. It is efficient enough to be suitable not only for offline
@@ -64,50 +71,32 @@ rendering, but, depending on the hardware used, also for interactive or even
 real-time ray tracing.
 
 Intel Open Image Denoise exploits modern instruction sets like SSE4, AVX2,
-AVX-512, Intel® Advanced Matrix Extensions (Intel® AMX), and NEON on CPUs,
-Intel® Xe Matrix Extensions (Intel® XMX) on Intel GPUs, and various other
-AI acceleration capabilities on NVIDIA, AMD, and Apple GPUs.
+AVX-512, Intel® Advanced Matrix Extensions (Intel® AMX), and NEON on CPUs, and
+Intel® Xe Matrix Extensions (Intel® XMX) on Intel GPUs.
 
 
 System Requirements
 -------------------
 
-You need an Intel® 64 (with SSE4.1) or ARM64 architecture compatible CPU to run
-Intel Open Image Denoise, and you need a 64-bit Windows, Linux, or macOS
-operating system as well.
+You need an Intel® 64 (with SSE4.1) architecture compatible CPU to run Intel Open
+Image Denoise, and you need a 64-bit Windows or Linux operating system as well.
+ARM64 architecture CPUs and macOS are not supported yet.
 
 For Intel GPU support, please also install the latest Intel graphics drivers:
 
 -   Windows:
     [Intel® Graphics Driver](https://www.intel.com/content/www/us/en/download-center/home.html)
-    31.0.101.4953 or newer
+    32.0.101.9261 or newer
 
 -   Linux:
-    [Intel® software for General Purpose GPU capabilities](https://dgpu-docs.intel.com/driver/overview/overview.html)
-    release 20230323 or newer
+    [Intel® Graphics Compute Runtime for oneAPI Level Zero and OpenCL™ Driver](https://github.com/intel/compute-runtime)
+    26.44.40734.8 or newer
 
 Using older driver versions is *not* supported and Intel Open Image Denoise
 might run with only limited capabilities, have suboptimal performance or might
 be unstable. Also, Resizable BAR *must* be enabled in the BIOS for Intel
 dedicated GPUs if running on Linux, and strongly recommended if running on
 Windows.
-
-For NVIDIA GPU support, please also install the latest
-[NVIDIA graphics drivers](https://www.nvidia.com/en-us/geforce/drivers/):
-
--   Windows: Version 528.33 or newer
-
--   Linux: Version 525.60.13 or newer
-
-For AMD GPU support, please also install the latest
-[AMD graphics drivers](https://www.amd.com/en/support):
-
--   Windows: AMD Software: Adrenalin Edition 25.30.02.01 or newer
-
--   Linux: [Radeon Software for Linux](https://www.amd.com/en/support/download/linux-drivers.html)
-    version 25.30.1 or newer
-
-For Apple GPU support, macOS Ventura or newer is required.
 
 Support and Contact
 -------------------
@@ -134,7 +123,7 @@ project using the following BibTeX entry:
 ```bibtex
 @misc{OpenImageDenoise,
   author = {Attila T. {\'A}fra},
-  title  = {{Intel\textsuperscript{\textregistered} Open Image Denoise}},
+  title  = {{Intel\textsuperscript{\textregistered} Open Image Denoise 3}},
   year   = {2026},
   note   = {\url{https://www.openimagedenoise.org}}
 }

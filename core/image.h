@@ -4,6 +4,7 @@
 #pragma once
 
 #include "buffer.h"
+#include "texture.h"
 #include "image_accessor.h"
 #include "exception.h"
 
@@ -39,7 +40,9 @@ OIDN_NAMESPACE_BEGIN
       case Format::Half2:
         return 2;
       case Format::Float3:
+      case Format::Float3Aligned:
       case Format::Half3:
+      case Format::Half3Aligned:
         return 3;
       case Format::Float4:
       case Format::Half4:
@@ -78,6 +81,9 @@ OIDN_NAMESPACE_BEGIN
     Image(const Ref<Buffer>& buffer, const ImageDesc& desc, size_t byteOffset);
     Image(const Ref<Buffer>& buffer, Format format, size_t width, size_t height, size_t byteOffset, size_t pixelByteStride, size_t rowByteStride);
     Image(Engine* engine, Format format, size_t width, size_t height);
+    // Region of a texture, which extends to the end of the texture in the dimensions where its size is 0;
+    // pixels are accessed as floats
+    Image(const Ref<Texture>& texture, size_t wBegin, size_t hBegin, size_t width, size_t height);
 
     void postRealloc() override;
 
@@ -92,20 +98,45 @@ OIDN_NAMESPACE_BEGIN
     using ImageDesc::getDataType;
 
     oidn_inline void* getPtr() const { return ptr; }
-    oidn_inline operator bool() const { return ptr || buffer; }
+    oidn_inline Texture* getTexture() const { return texture.get(); }
+    oidn_inline bool isTexture() const { return bool(texture); }
+    oidn_inline operator bool() const { return ptr || buffer || texture; }
 
     operator ImageAccessor()
     {
+      if (texture)
+        throw std::logic_error("texture image accessed as a buffer image");
+
       ImageAccessor acc;
       acc.ptr = ptr;
       acc.hByteStride = hByteStride;
       acc.wByteStride = wByteStride;
       acc.dataType = getDataType();
+      acc.blockAligned = isPowerOfTwo(wByteStride) && wByteStride == getFormatSize(format) &&
+                         reinterpret_cast<uintptr_t>(ptr) % ImageAccessor::blockByteAlignment == 0 &&
+                         hByteStride % ImageAccessor::blockByteAlignment == 0;
       acc.C = getC();
-      if (acc.C > 3)
+      if (acc.C > 4)
         throw std::logic_error("unsupported number of channels for image accessor");
       acc.H = getH();
       acc.W = getW();
+      return acc;
+    }
+
+    template<ImageAccess access>
+    operator TextureAccessor<access>() const
+    {
+      if (!texture && *this)
+        throw std::logic_error("buffer image accessed as a texture image");
+
+      TextureAccessor<access> acc;
+      acc.texture = texture.get();
+      acc.surface = nullptr;
+      acc.C = getC();
+      acc.H = getH();
+      acc.W = getW();
+      acc.hBegin = hBegin;
+      acc.wBegin = wBegin;
       return acc;
     }
 
@@ -115,7 +146,17 @@ OIDN_NAMESPACE_BEGIN
     bool overlaps(const Image& other) const;
 
   private:
+    // Throws if the byte offset is not a multiple of the element size, or if the data is not aligned
+    // to it (its base address may be user-allocated memory)
+    void checkAlignment(size_t byteOffset) const;
+
+    // Throws if the data of the image is larger than 4 GB, as kernels address it with 32-bit byte
+    // offsets (texture images are addressed by pixel coordinates instead)
+    void checkByteSize() const;
+
     char* ptr; // pointer to the first pixel
+    Ref<Texture> texture;
+    int hBegin = 0, wBegin = 0; // position of the first pixel in the texture
   };
 
 OIDN_NAMESPACE_END

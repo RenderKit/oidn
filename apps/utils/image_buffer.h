@@ -18,10 +18,16 @@ OIDN_NAMESPACE_BEGIN
     static constexpr size_t maxDim = 65536;
 
     ImageBuffer();
+
     ImageBuffer(const DeviceRef& device, size_t width, size_t height, size_t numChannels,
                 DataType dataType = DataType::Float32,
                 Storage storage = Storage::Undefined,
                 bool forceHostCopy = false);
+
+    ImageBuffer(const DeviceRef& device, size_t width, size_t height, Format format,
+                Storage storage = Storage::Undefined,
+                bool forceHostCopy = false);
+
     ~ImageBuffer();
 
     oidn_inline size_t getW() const { return width; }
@@ -34,6 +40,7 @@ OIDN_NAMESPACE_BEGIN
 
     oidn_inline size_t getSize() const { return numValues; }
     oidn_inline size_t getByteSize() const { return byteSize; }
+    oidn_inline size_t getWByteStride() const { return getFormatSize(format); }
 
     oidn_inline const void* getData() const { return devPtr; }
     oidn_inline void* getData() { return devPtr; }
@@ -86,6 +93,18 @@ OIDN_NAMESPACE_BEGIN
       }
     }
 
+    template<typename T = float>
+    oidn_inline T get(size_t h, size_t w, size_t c) const
+    {
+      return get<T>((h*width + w) * wStride + c);
+    }
+
+    template<typename T>
+    oidn_inline void set(size_t h, size_t w, size_t c, T x)
+    {
+      set((h*width + w) * wStride + c, x);
+    }
+
     // Returns a copy of the image buffer
     std::shared_ptr<ImageBuffer> clone() const;
 
@@ -94,15 +113,18 @@ OIDN_NAMESPACE_BEGIN
     ImageBuffer(const ImageBuffer&) = delete;
     ImageBuffer& operator =(const ImageBuffer&) = delete;
 
+    void init(Storage storage, bool forceHostCopy);
+
     DeviceRef device;
     BufferRef buffer;
     char* devPtr;
     char* hostPtr;
     size_t byteSize;
-    size_t numValues;
+    size_t numValues; // including padding
     size_t width;
     size_t height;
     size_t numChannels;
+    size_t wStride; // pixel stride in number of values
     DataType dataType;
     Format format;
   };

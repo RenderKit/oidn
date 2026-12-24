@@ -3,61 +3,40 @@
 
 #pragma once
 
-#include "op.h"
 #include "tensor.h"
 
 OIDN_NAMESPACE_BEGIN
 
-  // Activation function
-  enum class Activation
-  {
-    None, // identity
-    ReLU
-  };
-
-  enum class Fusion
-  {
-    None,
-    UpsampleSrc0, // upsample first source
-    PoolDst,      // pool destination
-  };
-
-  // Convolution descriptor
+  // Descriptor of a convolution with stride 1 and the same output size as the source: its source and its
+  // weights, scale and bias, of which only a quantized convolution has a scale. All are undefined if a
+  // block does not have the convolution.
   struct ConvDesc
   {
     TensorDesc srcDesc;
     TensorDesc weightDesc;
+    TensorDesc scaleDesc; // per output channel
     TensorDesc biasDesc;
-    Activation activation;
-    Fusion fusion;
-    bool fastMath; // prefer performance over accuracy
+
+    // Whether the convolution exists
+    oidn_inline explicit operator bool() const { return weightDesc.dataType != DataType::Undefined; }
+
+    // Returns the descriptor of the output in the layout and data type of the source
+    TensorDesc getDstDesc() const;
   };
 
-  // Convolution
-  class Conv : public BaseOp, protected ConvDesc
+  // The weights, scale and bias of a convolution
+  struct ConvParams
   {
-  public:
-    Conv(const ConvDesc& desc);
-
-    TensorDesc getDstDesc() const { return dstDesc; }
-    Ref<Tensor> getDst() const { return dst; }
-
-    void setSrc(const Ref<Tensor>& src);
-    void setWeight(const Ref<Tensor>& weight);
-    void setBias(const Ref<Tensor>& bias);
-    void setDst(const Ref<Tensor>& dst);
-
-  protected:
-    virtual void updateSrc() {}
-    virtual void updateWeight() {}
-    virtual void updateBias() {}
-    virtual void updateDst() {}
-
-    TensorDesc dstDesc;
-    Ref<Tensor> src;
     Ref<Tensor> weight;
+    Ref<Tensor> scale;
     Ref<Tensor> bias;
-    Ref<Tensor> dst;
   };
+
+  // Checks the shapes of a convolution: the weights read the channels of the source, and the scale, if
+  // any, and the bias have one value per output channel
+  void checkConvShapes(const ConvDesc& desc, const std::string& name);
+
+  // Checks that the parameters of a convolution have the descriptors of the convolution
+  void checkConvParams(const ConvParams& params, const ConvDesc& desc, const std::string& name);
 
 OIDN_NAMESPACE_END

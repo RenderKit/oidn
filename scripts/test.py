@@ -243,7 +243,7 @@ def test_regression(filter, feature_sets, dataset):
             break
 
           # Iterate over precision
-          for precision in (['fp32', 'fp16'] if full_test or cfg.full else ['fp32']):
+          for precision in (['fp32', 'fp16', 'fp32a', 'fp16a'] if full_test or cfg.full else ['fp32']):
             first_run = True
             if cfg.minimal and image_index > 0:
               full_test = False
@@ -301,8 +301,7 @@ def test_regression(filter, feature_sets, dataset):
                   if set(features) & {'calb', 'cnrm'}:
                     denoise_cmd += ' --clean_aux'
 
-                  if precision == 'fp16':
-                    denoise_cmd += ' -t half'
+                  denoise_cmd += f' -t {precision}'
 
                   if inplace:
                     denoise_cmd += ' --inplace'

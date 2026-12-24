@@ -9,6 +9,9 @@
 #include <unordered_map>
 #include <iostream>
 
+// Debug: uncomment to dump each op's output tensor after graph submit
+//#define OIDN_DEBUG_DUMP_TENSORS
+
 OIDN_NAMESPACE_BEGIN
 
   class Engine;
@@ -37,28 +40,31 @@ OIDN_NAMESPACE_BEGIN
     using TensorDesc::getNumElements;
     using TensorDesc::getByteSize;
 
-    template<typename T>
-    operator TensorAccessor1D<T>()
+    template<DataType accessorDataType>
+    operator TensorAccessor1D<accessorDataType>()
     {
-      if (layout != TensorLayout::x || dataType != DataTypeOf<T>::value)
+      if (layout != TensorLayout::x || dataType != accessorDataType)
         throw std::logic_error("incompatible tensor accessor");
-      return TensorAccessor1D<T>(getPtr(), getPaddedX());
+      return TensorAccessor1D<accessorDataType>(getPtr(), getPaddedX());
     }
 
-    template<typename T, TensorLayout accessorLayout>
-    operator TensorAccessor3D<T, accessorLayout>()
+    template<DataType accessorDataType, TensorLayout accessorLayout>
+    operator TensorAccessor3D<accessorDataType, accessorLayout>()
     {
-      if (layout != accessorLayout || dataType != DataTypeOf<T>::value)
+      if (layout != accessorLayout || dataType != accessorDataType)
         throw std::logic_error("incompatible tensor accessor");
-      return TensorAccessor3D<T, accessorLayout>(getPtr(), getPaddedC(), getH(), getW());
+      // Use padded H/W so byte strides are correct when the tensor has spatial padding
+      // (e.g. pyramid levels, whose rows are padded for Xe2+ 2D block loads/stores).
+      // For tensors without H/W padding, paddedH == H and paddedW == W so behavior is unchanged.
+      return TensorAccessor3D<accessorDataType, accessorLayout>(getPtr(), getPaddedC(), getPaddedH(), getPaddedW());
     }
 
-    template<typename T, TensorLayout accessorLayout>
-    operator TensorAccessor4D<T, accessorLayout>()
+    template<DataType accessorDataType, TensorLayout accessorLayout>
+    operator TensorAccessor4D<accessorDataType, accessorLayout>()
     {
-      if (layout != accessorLayout || dataType != DataTypeOf<T>::value)
+      if (layout != accessorLayout || dataType != accessorDataType)
         throw std::logic_error("incompatible tensor accessor");
-      return TensorAccessor4D<T, accessorLayout>(getPtr(), getPaddedO(), getPaddedI(), getH(), getW());
+      return TensorAccessor4D<accessorDataType, accessorLayout>(getPtr(), getPaddedO(), getPaddedI(), getH(), getW());
     }
 
     operator ispc::TensorAccessor1D();
@@ -70,9 +76,9 @@ OIDN_NAMESPACE_BEGIN
     virtual Ref<Tensor> toDevice(Engine* engine, Storage storage = Storage::Device);
 
     // Debug
-  #if 0
+  #if defined(OIDN_DEBUG_DUMP_TENSORS)
     uint32_t getHash() const;
-    void dump(const std::string& filenamePrefix);
+    void dump(const std::string& filename) const;
   #endif
 
   protected:
@@ -80,8 +86,10 @@ OIDN_NAMESPACE_BEGIN
     Tensor(const Ref<Buffer>& buffer, const TensorDesc& desc, size_t byteOffset = 0);
 
   private:
+  #if defined(OIDN_DEBUG_DUMP_TENSORS)
     template<typename T, TensorLayout layout>
-    void dumpImpl(const std::string& filenamePrefix);
+    void dumpImpl(const void* hostPtr, const std::string& filename) const;
+  #endif
   };
 
   class HostTensor final : public Tensor

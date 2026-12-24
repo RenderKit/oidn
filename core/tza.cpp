@@ -43,7 +43,7 @@ OIDN_NAMESPACE_BEGIN
     const int majorVersion = read<uint8_t>(input, bufferBegin, bufferEnd);
     const int minorVersion = read<uint8_t>(input, bufferBegin, bufferEnd);
     UNUSED(minorVersion);
-    if (majorVersion != 2)
+    if (majorVersion != 3)
       throw Exception(Error::InvalidOperation, "unsupported weights blob version");
 
     // Parse the table offset and jump to the table. The offset must be validated against the size
@@ -105,27 +105,30 @@ OIDN_NAMESPACE_BEGIN
         tensorDesc.dataType = DataType::Float32;
       else if (dataType == 'h')
         tensorDesc.dataType = DataType::Float16;
+      else if (dataType == 'b')
+        tensorDesc.dataType = DataType::Int8;
+      else if (dataType == 'B')
+        tensorDesc.dataType = DataType::UInt8;
       else
         throw Exception(Error::InvalidOperation, "invalid tensor data type");
 
-      // Make sure that getByteSize() below cannot overflow, which would wrap the size of the
-      // tensor to a small value and let the bounds check pass for a tensor larger than the blob
-      size_t numElements = 1;
-      for (int dim : tensorDesc.paddedDims)
-      {
-        if (!isMulSafe(numElements, size_t(dim)))
-          throw Exception(Error::InvalidOperation, "invalid or corrupted weights blob");
-        numElements *= size_t(dim);
-      }
-      if (!isMulSafe(numElements, getDataTypeSize(tensorDesc.dataType)))
-        throw Exception(Error::InvalidOperation, "invalid or corrupted weights blob");
+      // Parse the compression of the tensor (not supported)
+      const char compression = read<char>(input, bufferBegin, bufferEnd);
+      if (compression != 0)
+        throw Exception(Error::InvalidOperation, "unsupported tensor compression");
 
       // Parse the offset to the tensor data, validating it against the size of the blob before
-      // adding it to the base pointer (see the table offset above)
+      // adding it to the base pointer (see the table offset above). getByteSize() throws rather
+      // than wrapping on overflow, so it cannot report a small size for an oversized tensor.
       const uint64_t tensorOffset = read<uint64_t>(input, bufferBegin, bufferEnd);
       if (!isRangeValid(tensorOffset, tensorDesc.getByteSize(), size))
         throw Exception(Error::InvalidOperation, "invalid or corrupted weights blob");
       const char* tensorData = bufferBegin + tensorOffset;
+
+      // Parse the size of the tensor data
+      const uint64_t tensorSize = read<uint64_t>(input, bufferBegin, bufferEnd);
+      if (tensorSize != tensorDesc.getByteSize())
+        throw Exception(Error::InvalidOperation, "unexpected tensor size");
 
       // Add the tensor to the map
       auto tensor = makeRef<HostTensor>(tensorDesc, const_cast<char*>(tensorData));

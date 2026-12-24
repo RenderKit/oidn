@@ -5,8 +5,9 @@
 #include "subdevice.h"
 #include "engine.h"
 #include "context.h"
-#include "rt_filter.h"
 #include "rtlightmap_filter.h"
+#include "rtviewport_filter.h"
+#include "revision.h"
 
 OIDN_NAMESPACE_BEGIN
 
@@ -92,6 +93,27 @@ OIDN_NAMESPACE_BEGIN
     // Get default values from environment variables
     if (getEnvVar("OIDN_VERBOSE", verbose))
       error.setVerbose(verbose);
+  }
+
+  const DeviceTensorTraits& Device::getTensorTraits(DataType dataType) const
+  {
+    switch (dataType)
+    {
+    case DataType::Int8:
+    case DataType::UInt8:
+      if (!int8TensorTraits.isSupported())
+        throw std::logic_error("the device does not support quantized convolutions");
+      return int8TensorTraits;
+
+    case DataType::Float16:
+    case DataType::Float32:
+      if (!floatTensorTraits.isSupported())
+        throw std::logic_error("the device did not set its float tensor format");
+      return floatTensorTraits;
+
+    default:
+      throw std::logic_error("invalid convolution data type");
+    }
   }
 
   void Device::setError(Device* device, Error code, const std::string& message)
@@ -199,6 +221,8 @@ OIDN_NAMESPACE_BEGIN
       return static_cast<OIDNFlags>(externalMemoryTypes);
     else if (name == "externalSemaphoreTypes")
       return static_cast<OIDNFlags>(externalSemaphoreTypes);
+    else if (name == "textureSupported")
+      return textureSupported;
     else
       throw Exception(Error::InvalidArgument, "unknown device parameter or type mismatch: '" + name + "'");
   }
@@ -216,7 +240,7 @@ OIDN_NAMESPACE_BEGIN
         printWarning("OIDN_VERBOSE environment variable overrides device parameter");
     }
     else
-      printWarning("unknown device parameter or type mismatch: '" + name + "'");
+      throw Exception(Error::InvalidArgument, "unknown device parameter or type mismatch: '" + name + "'");
 
     dirty = true;
   }
@@ -229,7 +253,11 @@ OIDN_NAMESPACE_BEGIN
     if (isVerbose())
     {
       std::cout << std::endl;
-      std::cout << "Intel(R) Open Image Denoise " << OIDN_VERSION_STRING << std::endl;
+      std::cout << "Intel(R) Open Image Denoise " << OIDN_VERSION_STRING;
+      const std::string revision = getRevision();
+      if (!revision.empty())
+        std::cout << " (" << revision << ")";
+      std::cout << std::endl;
       std::cout << "  Compiler  : " << getCompilerName() << std::endl;
       std::cout << "  Build     : " << getBuildName() << std::endl;
       std::cout << "  OS        : " << getOSName() << std::endl;
@@ -270,6 +298,11 @@ OIDN_NAMESPACE_BEGIN
     return getEngine()->newNativeBuffer(handle)->toUser();
   }
 
+  Ref<Buffer> Device::newNativeUserBuffer(void* handle, size_t byteSize)
+  {
+    return getEngine()->newNativeBuffer(handle, byteSize)->toUser();
+  }
+
   Ref<Buffer> Device::newExternalUserBuffer(ExternalMemoryTypeFlags fdType,
                                             int fd, size_t byteSize)
   {
@@ -280,6 +313,29 @@ OIDN_NAMESPACE_BEGIN
                                             void* handle, const void* name, size_t byteSize)
   {
     return getEngine()->newExternalBuffer(handleType, handle, name, byteSize)->toUser();
+  }
+
+  Ref<Texture> Device::newNativeTexture(void* handle, int C)
+  {
+    if (!textureSupported)
+      throw Exception(Error::InvalidOperation, "textures are not supported by the device");
+    return getEngine()->newNativeTexture(handle, C);
+  }
+
+  Ref<Texture> Device::newNativeTexture(void* viewHandle, void* imageHandle, int format,
+                                        size_t W, size_t H, int C)
+  {
+    if (!textureSupported)
+      throw Exception(Error::InvalidOperation, "textures are not supported by the device");
+    return getEngine()->newNativeTexture(viewHandle, imageHandle, format, W, H, C);
+  }
+
+  Ref<Texture> Device::newExternalTexture(ExternalMemoryTypeFlags handleType, void* handle, const void* name,
+                                          TextureFormat format, size_t W, size_t H, int C)
+  {
+    if (!textureSupported)
+      throw Exception(Error::InvalidOperation, "textures are not supported by the device");
+    return getEngine()->newExternalTexture(handleType, handle, name, format, W, H, C);
   }
 
   Ref<Semaphore> Device::newExternalSemaphore(ExternalSemaphoreTypeFlags fdType, int fd)
@@ -315,10 +371,12 @@ OIDN_NAMESPACE_BEGIN
 
     Ref<Filter> filter;
 
-    if (type == "RT")
-      filter = makeRef<RTFilter>(this);
-    else if (type == "RTLightmap")
-      filter = makeRef<RTLightmapFilter>(this);
+    if (type == "RTViewportSpatialDenoise")
+      filter = makeRef<RTViewportFilter>(this, /*temporal=*/false);
+    else if (type == "RTViewportTemporalDenoiseUpscale")
+      filter = makeRef<RTViewportFilter>(this, /*temporal=*/true);
+    // else if (type == "RTLightmapDenoise")
+    //   filter = makeRef<RTLightmapFilter>(this);
     else
       throw Exception(Error::InvalidArgument, "unknown filter type: '" + type + "'");
 

@@ -13,13 +13,12 @@ set(OIDN_CORE_SOURCES
   buffer.cpp
   color.h
   color.cpp
-  concat_conv.h
-  concat_conv.cpp
   context.h
   context.cpp
-  conv.cpp
   conv.h
   conv.cpp
+  conv_block.h
+  conv_block.cpp
   data.h
   device_factory.h
   device.h
@@ -38,25 +37,28 @@ set(OIDN_CORE_SOURCES
   image_copy.h
   image.h
   image.cpp
-  input_process.h
-  input_process.cpp
+  input_embed.h
+  input_embed.cpp
+  input_pyramid.h
+  input_pyramid.cpp
+  output_filter.h
+  output_filter.cpp
+  disocclusion.h
+  disocclusion.cpp
   math.h
   module.h
   module.cpp
   op.h
   op.cpp
-  output_process.h
-  output_process.cpp
-  pool.h
-  pool.cpp
   progress.h
   progress.cpp
   record.h
   ref.h
-  rt_filter.h
-  rt_filter.cpp
+  revision.h
   rtlightmap_filter.h
   rtlightmap_filter.cpp
+  rtviewport_filter.h
+  rtviewport_filter.cpp
   semaphore.h
   subdevice.h
   subdevice.cpp
@@ -67,26 +69,50 @@ set(OIDN_CORE_SOURCES
   tensor_layout.h
   tensor_reorder.h
   tensor_reorder.cpp
+  texture.h
   thread.h
   thread.cpp
   tile.h
   tza.h
   tza.cpp
-  unet_filter.h
-  unet_filter.cpp
-  upsample.h
-  upsample.cpp
+  kpunet_filter.h
+  kpunet_filter.cpp
   vec.h
 )
 
+if(OIDN_DEBUG_TEMPORAL_CAPTURE)
+  list(APPEND OIDN_CORE_SOURCES debug_capture.h debug_capture.cpp)
+endif()
+
 # Fully static build is supported only for the CPU device
-if(OIDN_STATIC_LIB AND NOT OIDN_DEVICE_SYCL AND NOT OIDN_DEVICE_CUDA AND NOT OIDN_DEVICE_HIP)
+if(OIDN_STATIC_LIB AND NOT OIDN_DEVICE_SYCL AND NOT OIDN_DEVICE_D3D12 AND NOT OIDN_DEVICE_VULKAN
+   AND NOT OIDN_DEVICE_CUDA AND NOT OIDN_DEVICE_HIP)
   set(OIDN_CORE_LIB_TYPE STATIC)
 else()
   set(OIDN_CORE_LIB_TYPE SHARED)
 endif()
 
 add_library(OpenImageDenoise_core ${OIDN_CORE_LIB_TYPE} ${OIDN_CORE_SOURCES} ${OIDN_RESOURCE_FILE})
+
+if(OIDN_DEBUG_TEMPORAL_CAPTURE)
+  target_sources(OpenImageDenoise_core PRIVATE $<TARGET_OBJECTS:OpenImageDenoise_image_io_exr>)
+endif()
+
+# Generate the revision on every build, so it is never stale; the source is rewritten only if it changes
+find_package(Git QUIET)
+set(OIDN_REVISION_SOURCE ${CMAKE_CURRENT_BINARY_DIR}/revision.cpp)
+add_custom_target(OpenImageDenoise_revision
+  COMMAND ${CMAKE_COMMAND}
+    -D GIT_EXECUTABLE=${GIT_EXECUTABLE}
+    -D SOURCE_DIR=${PROJECT_SOURCE_DIR}
+    -D INPUT=${CMAKE_CURRENT_SOURCE_DIR}/revision.cpp.in
+    -D OUTPUT=${OIDN_REVISION_SOURCE}
+    -P ${PROJECT_SOURCE_DIR}/cmake/oidn_revision.cmake
+  BYPRODUCTS ${OIDN_REVISION_SOURCE}
+  VERBATIM
+)
+target_sources(OpenImageDenoise_core PRIVATE ${OIDN_REVISION_SOURCE})
+add_dependencies(OpenImageDenoise_core OpenImageDenoise_revision)
 
 set_target_properties(OpenImageDenoise_core PROPERTIES
   OUTPUT_NAME ${OIDN_LIBRARY_NAME}_core

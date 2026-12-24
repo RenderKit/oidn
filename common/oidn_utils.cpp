@@ -10,15 +10,17 @@ OIDN_NAMESPACE_BEGIN
   {
     switch (format)
     {
-    case Format::Undefined: return 0;
-    case Format::Float:     return sizeof(float);
-    case Format::Float2:    return sizeof(float)*2;
-    case Format::Float3:    return sizeof(float)*3;
-    case Format::Float4:    return sizeof(float)*4;
-    case Format::Half:      return sizeof(int16_t);
-    case Format::Half2:     return sizeof(int16_t)*2;
-    case Format::Half3:     return sizeof(int16_t)*3;
-    case Format::Half4:     return sizeof(int16_t)*4;
+    case Format::Undefined:     return 0;
+    case Format::Float:         return sizeof(float);
+    case Format::Float2:        return sizeof(float)*2;
+    case Format::Float3:        return sizeof(float)*3;
+    case Format::Float3Aligned: return sizeof(float)*4; // aligned to 16 bytes
+    case Format::Float4:        return sizeof(float)*4;
+    case Format::Half:          return sizeof(int16_t);
+    case Format::Half2:         return sizeof(int16_t)*2;
+    case Format::Half3:         return sizeof(int16_t)*3;
+    case Format::Half3Aligned:  return sizeof(int16_t)*4; // aligned to 8 bytes
+    case Format::Half4:         return sizeof(int16_t)*4;
     default:
       throw std::invalid_argument("invalid format");
     }
@@ -28,15 +30,17 @@ OIDN_NAMESPACE_BEGIN
   {
     switch (format)
     {
-    case Format::Float:  sm << "f";  break;
-    case Format::Float2: sm << "f2"; break;
-    case Format::Float3: sm << "f3"; break;
-    case Format::Float4: sm << "f4"; break;
-    case Format::Half:   sm << "h";  break;
-    case Format::Half2:  sm << "h2"; break;
-    case Format::Half3:  sm << "h3"; break;
-    case Format::Half4:  sm << "h4"; break;
-    default:             sm << "?";  break;
+    case Format::Float:         sm << "f1";  break;
+    case Format::Float2:        sm << "f2";  break;
+    case Format::Float3:        sm << "f3";  break;
+    case Format::Float3Aligned: sm << "f3a"; break;
+    case Format::Float4:        sm << "f4";  break;
+    case Format::Half:          sm << "h1";  break;
+    case Format::Half2:         sm << "h2";  break;
+    case Format::Half3:         sm << "h3";  break;
+    case Format::Half3Aligned:  sm << "h3a"; break;
+    case Format::Half4:         sm << "h4";  break;
+    default:                    sm << "?";   break;
     }
     return sm;
   }
@@ -51,6 +55,8 @@ OIDN_NAMESPACE_BEGIN
     case DeviceType::CUDA:    sm << "CUDA";    break;
     case DeviceType::HIP:     sm << "HIP";     break;
     case DeviceType::Metal:   sm << "Metal";   break;
+    case DeviceType::D3D12:   sm << "D3D12";   break;
+    case DeviceType::Vulkan:  sm << "Vulkan";  break;
     default:
       throw std::invalid_argument("invalid device type");
     }
@@ -76,12 +82,17 @@ OIDN_NAMESPACE_BEGIN
       deviceType = DeviceType::HIP;
     else if (str == "metal")
       deviceType = DeviceType::Metal;
+    else if (str == "d3d12")
+      deviceType = DeviceType::D3D12;
+    else if (str == "vulkan")
+      deviceType = DeviceType::Vulkan;
     else
       throw std::invalid_argument("invalid device type");
 
     return sm;
   }
 
+  /*
   std::ostream& operator <<(std::ostream& sm, Quality quality)
   {
     switch (quality)
@@ -95,6 +106,7 @@ OIDN_NAMESPACE_BEGIN
     }
     return sm;
   }
+  */
 
   std::ostream& operator <<(std::ostream& sm, const UUID& uuid)
   {

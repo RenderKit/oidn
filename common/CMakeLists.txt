@@ -52,3 +52,19 @@ target_include_directories(OpenImageDenoise_common
 )
 
 install(TARGETS OpenImageDenoise_common EXPORT OpenImageDenoise_Exports)
+
+# Built only for debug captures or the apps' EXR fallback.
+add_library(OpenImageDenoise_image_io_exr OBJECT EXCLUDE_FROM_ALL
+  image_io_exr.h
+  image_io_exr.cpp
+  ../external/tinyexr/tinyexr.cc
+  ../external/tinyexr/deps/miniz/miniz.c
+)
+target_link_libraries(OpenImageDenoise_image_io_exr PRIVATE OpenImageDenoise_common)
+target_include_directories(OpenImageDenoise_image_io_exr PRIVATE ../external/tinyexr/deps/miniz)
+target_compile_definitions(OpenImageDenoise_image_io_exr PRIVATE TINYEXR_USE_OPENMP=0)
+set_target_properties(OpenImageDenoise_image_io_exr PROPERTIES
+  POSITION_INDEPENDENT_CODE ON
+  C_VISIBILITY_PRESET hidden
+  CXX_VISIBILITY_PRESET hidden
+)

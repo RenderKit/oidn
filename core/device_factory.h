@@ -50,4 +50,24 @@ OIDN_NAMESPACE_BEGIN
     virtual Ref<Device> newDevice(const MTLCommandQueue_id* commandQueues, int numQueues) = 0;
   };
 
+  class D3D12DeviceFactoryBase : public DeviceFactory
+  {
+  public:
+    using DeviceFactory::newDevice;
+
+    virtual bool isDeviceSupported(ID3D12Device* device) = 0;
+    virtual Ref<Device> newDevice(ID3D12Device* device) = 0;
+  };
+
+  class VulkanDeviceFactoryBase : public DeviceFactory
+  {
+  public:
+    using DeviceFactory::newDevice;
+
+    virtual bool isDeviceSupported(VkInstance_T* instance, VkPhysicalDevice_T* physicalDevice) = 0;
+    virtual Ref<Device> newDevice(VkInstance_T* instance, VkPhysicalDevice_T* physicalDevice,
+                                  VkDevice_T* device,
+                                  VkQueue_T* internalQueue, uint32_t internalQueueFamilyIndex) = 0;
+  };
+
 OIDN_NAMESPACE_END

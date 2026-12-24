@@ -165,37 +165,39 @@ OIDN_NAMESPACE_BEGIN
     arch = physicalDevice->arch;
 
     // Set the tensor data types and layouts based on the architecture
-    tensorDataType = DataType::Float32;
-    weightDataType = DataType::Float32;
+    floatTensorTraits.actDataType    = DataType::Float32;
+    floatTensorTraits.weightDataType = DataType::Float32;
+    floatTensorTraits.biasDataType   = DataType::Float32;
 
     std::unique_ptr<CPUEngine> engine;
 
   #if defined(OIDN_BNNS)
-    tensorLayout = TensorLayout::chw;
-    weightLayout = TensorLayout::oihw;
-    tensorBlockC = 1;
+    floatTensorTraits.actLayout    = TensorLayout::chw;
+    floatTensorTraits.weightLayout = TensorLayout::oihw;
+    floatTensorTraits.BC           = 1;
 
     engine.reset(new BNNSEngine(this, numThreads));
   #else
     if (arch == CPUArch::AVX512)
     {
-      tensorLayout = TensorLayout::Chw16c;
-      weightLayout = TensorLayout::IOhw16i16o;
-      tensorBlockC = 16;
+      floatTensorTraits.actLayout    = TensorLayout::Chw16c;
+      floatTensorTraits.weightLayout = TensorLayout::IOhw16i16o;
+      floatTensorTraits.BC           = 16;
     }
     else if (arch == CPUArch::AVX512_AMXFP16)
     {
-      tensorDataType = DataType::Float16;
-      weightDataType = DataType::Float16;
-      tensorLayout = TensorLayout::Chw32c;
-      weightLayout = TensorLayout::OIhw2o16i16o2i;
-      tensorBlockC = 32;
+      floatTensorTraits.actDataType    = DataType::Float16;
+      floatTensorTraits.weightDataType = DataType::Float16;
+      floatTensorTraits.biasDataType   = DataType::Float16;
+      floatTensorTraits.actLayout      = TensorLayout::Chw32c;
+      floatTensorTraits.weightLayout   = TensorLayout::OIhw2o16i16o2i;
+      floatTensorTraits.BC             = 32;
     }
     else
     {
-      tensorLayout = TensorLayout::Chw8c;
-      weightLayout = TensorLayout::IOhw8i8o;
-      tensorBlockC = 8;
+      floatTensorTraits.actLayout    = TensorLayout::Chw8c;
+      floatTensorTraits.weightLayout = TensorLayout::IOhw8i8o;
+      floatTensorTraits.BC           = 8;
     }
 
     engine.reset(new CPUEngine(this, numThreads));

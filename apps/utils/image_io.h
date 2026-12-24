@@ -11,6 +11,7 @@ OIDN_NAMESPACE_BEGIN
   std::shared_ptr<ImageBuffer> loadImage(const DeviceRef& device,
                                          const std::string& filename,
                                          DataType dataType = DataType::Undefined,
+                                         bool alignedFormat = false,
                                          Storage storage = Storage::Undefined);
 
   // Loads an image with/without sRGB to linear conversion
@@ -18,6 +19,7 @@ OIDN_NAMESPACE_BEGIN
                                          const std::string& filename,
                                          bool srgb,
                                          DataType dataType = DataType::Undefined,
+                                         bool alignedFormat = false,
                                          Storage storage = Storage::Undefined);
 
   // Saves an image

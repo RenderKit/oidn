@@ -22,13 +22,13 @@ OIDN_NAMESPACE_BEGIN
     if (biasDesc.layout != TensorLayout::x || biasDesc.dataType != DataType::Float32)
       throw std::invalid_argument("unsupported convolution bias layout/data type");
 
-    const int blockC = getTensorLayoutInfo(dstDesc.layout).blockC;
+    const int BC = getTensorLayoutInfo(dstDesc.layout).BC;
     const int IC = srcDesc.getPaddedC(); // input channels
     const int OC = dstDesc.getPaddedC(); // output channels
     const int OH = dstDesc.getH();       // output height
     const int OW = dstDesc.getW();       // output width
 
-    const int OCB = OC / blockC; // number of output channel blocks
+    const int OCB = OC / BC; // number of output channel blocks
     blockOCB = min(OCB, ispc::CPUConvKernel_getMaxBlockOCB());
     while (OCB % blockOCB != 0)
       blockOCB--;

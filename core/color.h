@@ -17,12 +17,11 @@ OIDN_NAMESPACE_BEGIN
       Log,
     };
 
-    static constexpr oidn_constant float yMax = 65504.f; // maximum HDR value
+    static constexpr oidn_constant float yMax = HLF_MAX; // maximum HDR value
 
     Type type;
-    const oidn_global float* inputScalePtr = nullptr;
-    float inputScale   = 1.f;
-    float outputScale  = 1.f;
+    const oidn_global float* exposurePtr = nullptr;
+    float exposure     = 1.f;
     float normScale    = 1.f;
     float rcpNormScale = 1.f;
 
@@ -136,34 +135,22 @@ OIDN_NAMESPACE_BEGIN
 
     Type getType() const { return type; }
 
-    void setInputScale(float inputScale)
+    void setExposure(float exposure)
     {
-      this->inputScalePtr = nullptr;
-      this->inputScale  = inputScale;
-      this->outputScale = (inputScale != 0.f) ? (1.f / inputScale) : 0.f;
+      this->exposurePtr = nullptr;
+      this->exposure    = exposure;
     }
 
-    void setInputScale(const float* inputScalePtr)
+    void setExposure(const float* exposurePtr)
     {
-      this->inputScalePtr = inputScalePtr;
-      this->inputScale  = 1.f;
-      this->outputScale = 1.f;
+      this->exposurePtr = exposurePtr;
+      this->exposure    = 1.f;
     }
   #endif
 
-    oidn_host_device_inline float getInputScale() const
+    oidn_host_device_inline float getExposure() const
     {
-      return inputScalePtr ? *inputScalePtr : inputScale;
-    }
-
-    oidn_host_device_inline float getOutputScale() const
-    {
-      if (inputScalePtr)
-      {
-        const float inputScale = *inputScalePtr;
-        return (inputScale != 0.f) ? (1.f / inputScale) : 0.f;
-      }
-      return outputScale;
+      return exposurePtr ? *exposurePtr : exposure;
     }
 
     template<typename T>

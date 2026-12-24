@@ -61,7 +61,7 @@ OIDN_NAMESPACE_BEGIN
     acc.H = getH();
     acc.W = getW();
 
-    const int B = getTensorLayoutInfo(layout).blockC;
+    const int B = getTensorLayoutInfo(layout).BC;
     const uint32_t cByteStride = uint32_t(getDataTypeSize(dataType));
     const uint32_t wByteStride = uint32_t(B) * cByteStride;
     acc.hByteStride = uint32_t(getW()) * wByteStride;
@@ -114,7 +114,7 @@ OIDN_NAMESPACE_BEGIN
     acc.H = getH();
     acc.W = getW();
 
-    const int B = getTensorLayoutInfo(layout).blockC;
+    const int B = getTensorLayoutInfo(layout).BC;
     const uint32_t BoByteStride = uint32_t(getDataTypeSize(dataType));
     const uint32_t BiByteStride = uint32_t(B) * BoByteStride;
     const uint32_t wByteStride  = uint32_t(B) * BiByteStride;
@@ -134,7 +134,7 @@ OIDN_NAMESPACE_BEGIN
     ispc::TensorAccessor4D_OIhwPoQiRoSi acc;
     acc.ptr = static_cast<int8_t*>(getPtr());
 
-    const int B = getTensorLayoutInfo(layout).blockC;
+    const int B = getTensorLayoutInfo(layout).BC;
     const int P = 2;
     const int Q = 16;
     const int R = 16;
@@ -180,9 +180,8 @@ OIDN_NAMESPACE_BEGIN
       assert(0);
     }
 
-    res.inputScalePtr = tf.inputScalePtr;
-    res.inputScale    = tf.inputScale;
-    res.outputScale   = tf.outputScale;
+    res.exposurePtr = tf.exposurePtr;
+    res.exposure    = tf.exposure;
 
     return res;
   }

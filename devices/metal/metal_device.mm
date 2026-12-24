@@ -99,11 +99,12 @@ OIDN_NAMESPACE_BEGIN
       }
 
       // Set device properties
-      tensorDataType = DataType::Float16;
-      weightDataType = DataType::Float16;
-      tensorLayout   = TensorLayout::hwc;
-      weightLayout   = TensorLayout::oihw;
-      tensorBlockC   = 1; // no channel padding
+      floatTensorTraits.actDataType    = DataType::Float16;
+      floatTensorTraits.weightDataType = DataType::Float16;
+      floatTensorTraits.biasDataType   = DataType::Float16;
+      floatTensorTraits.actLayout      = TensorLayout::hwc;
+      floatTensorTraits.weightLayout   = TensorLayout::oihw;
+      floatTensorTraits.BC             = 1; // no channel padding
 
       minTileAlignment = 32; // MPS convolution seems to require this for consistent output
 

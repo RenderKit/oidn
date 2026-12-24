@@ -4,15 +4,15 @@
 #pragma once
 
 #include "common/platform.h"
+#include "core/tensor_layout.h"
+#include "core/image_accessor.h"
 
-#if defined(OIDN_ARCH_XELP)
-#define OIDN_ARCH_XE_NAMESPACE xelp
-#elif defined(OIDN_ARCH_XEHPG)
+#if defined(OIDN_ARCH_XEHPG)
 #define OIDN_ARCH_XE_NAMESPACE xehpg
-#elif defined(OIDN_ARCH_XEHPC)
-#define OIDN_ARCH_XE_NAMESPACE xehpc
 #elif defined(OIDN_ARCH_XE2)
 #define OIDN_ARCH_XE_NAMESPACE xe2
+#elif defined(OIDN_ARCH_XEHPC)
+#define OIDN_ARCH_XE_NAMESPACE xehpc
 #endif
 
 #define OIDN_ARCH_XE_NAMESPACE_BEGIN namespace OIDN_ARCH_XE_NAMESPACE {
@@ -20,394 +20,194 @@
 
 OIDN_NAMESPACE_BEGIN
 
-#if defined(OIDN_ARCH_XEHPC) || defined(OIDN_ARCH_XE2)
-  constexpr int maxLSCBlockByteSize = 512;
-#elif defined(OIDN_ARCH_XEHPG)
-  constexpr int maxLSCBlockByteSize = 256;
-#else
-  constexpr int maxLSCBlockByteSize = 128;
+  class SYCLEngine;
+
+  // DPAS constants
+  constexpr int dpasDepth  = 8; // DPAS depth
+  constexpr int dpasRepeat = 8; // DPAS repeat count
+#if defined(OIDN_ARCH_XEHPG)
+  constexpr int dpasExecWidth = 8;  // output channels per DPAS sub-block
+#else // Xe2 / Xe-HPC
+  constexpr int dpasExecWidth = 16;
 #endif
 
-  // Helper class for LSC block load/store
-  template<typename T, int N>
-  struct LSCBlockTraits
+  // Data formats the DPAS path uses, keyed on the ACTIVATION data type. The data type is the
+  // PRIMARY parameter: the storage types, the layouts and the accumulator all follow from it and
+  // the arch, never the other way round.
+  //
+  // These really are DPAS properties. The weight layout names spell out the operand geometry
+  // (the 8o/16o term is dpasExecWidth, the 8i is dpasDepth), and each activation layout blocks the
+  // channels so that one pixel is exactly the DPAS K row of dpasDepth*4 = 32 bytes:
+  //   Chw32c  32 ch x  8 bit = 32 B
+  //   Chw16c  16 ch x 16 bit = 32 B
+  template<DataType actType>
+  struct DPASTraits;
+
+  template<>
+  struct DPASTraits<DataType::UInt8>
   {
-    static constexpr int byteSize = sizeof(T) * N;
-
-    // Use 64-bit data type if the vector size would be too large with 32-bit, otherwise use 32-bit
-    using DT = std::conditional_t<(byteSize > 256) && (byteSize % sizeof(int64_t) == 0), int64_t, int>;
-    static constexpr int DN = byteSize / sizeof(DT);
-
-    static_assert(byteSize % sizeof(DT) == 0, "unsupported block size");
+    using ActT    = uint8_t;
+    using WeightT = int8_t;
+    using AccumT  = int;                        // int32 accumulator for integer operands
+    static constexpr DataType     weightDataType = DataType::Int8;
+    static constexpr TensorLayout actLayout      = TensorLayout::Chw32c;
+  #if defined(OIDN_ARCH_XEHPG)
+    static constexpr TensorLayout weightLayout   = TensorLayout::OIhw4o8i8o4i;
+  #else // Xe2 / Xe-HPC
+    static constexpr TensorLayout weightLayout   = TensorLayout::OIhw2o8i16o4i;
+  #endif
   };
 
-#if defined(OIDN_ARCH_XEHPG) || defined(OIDN_ARCH_XEHPC) || defined(OIDN_ARCH_XE2)
-
-  template<typename T, int N>
-  oidn_inline simd<T, N> loadBlock(const T* ptr)
+  template<>
+  struct DPASTraits<DataType::Float16>
   {
-    using DT = typename LSCBlockTraits<T, N>::DT;
-    constexpr int DN = LSCBlockTraits<T, N>::DN;
+    using ActT    = half;
+    using WeightT = half;
+    using AccumT  = float;                      // FP32 accumulator for FP16 operands
+    static constexpr DataType     weightDataType = DataType::Float16;
+    static constexpr TensorLayout actLayout      = TensorLayout::Chw16c;
+  #if defined(OIDN_ARCH_XEHPG)
+    static constexpr TensorLayout weightLayout   = TensorLayout::OIhw2o8i8o2i;
+  #else // Xe2 / Xe-HPC
+    static constexpr TensorLayout weightLayout   = TensorLayout::OIhw8i16o2i;
+  #endif
+  };
 
-    auto blk = lsc_block_load<DT, DN>((const DT*)ptr);
-    return blk.template bit_cast_view<T>();
-  }
+OIDN_ARCH_XE_NAMESPACE_BEGIN
 
-  template<typename T, int N>
-  oidn_inline simd<T, N> loadBlock(const T* ptr, simd_mask<1> pred, simd<T, N> src = 0)
-  {
-    using DT = typename LSCBlockTraits<T, N>::DT;
-    constexpr int DN = LSCBlockTraits<T, N>::DN;
+  // Whether the engine supports texture images
+  template<typename EngineT, typename = void>
+  constexpr bool isTextureSupported = false;
 
-    auto blk = lsc_block_load<DT, DN>((const DT*)ptr, pred);
-    src.merge(blk.template bit_cast_view<T>(), simd_mask<N>(pred[0]));
-    return src;
-  }
+#if defined(OIDN_TEXTURE)
+  template<typename EngineT>
+  constexpr bool isTextureSupported<EngineT, std::void_t<decltype(EngineT::textureSupported)>> =
+    EngineT::textureSupported;
 
-  template<typename T, int N>
-  oidn_inline void storeBlock(T* ptr, simd<T, N> blk, simd_mask<1> pred = 1)
-  {
-    using DT = typename LSCBlockTraits<T, N>::DT;
-    constexpr int DN = LSCBlockTraits<T, N>::DN;
-
-    lsc_block_store<DT, DN>((DT*)ptr, blk.template bit_cast_view<DT>(), pred);
-  }
-
-#else
-
-  template<typename T, int N>
-  oidn_inline simd<T, N> loadBlock(const T* ptr)
-  {
-    return block_load<T, N>(ptr, overaligned<16>);
-  }
-
-  template<typename T, int N>
-  oidn_inline simd<T, N> loadBlock(const T* ptr, simd_mask<1> pred, simd<T, N> src = 0)
-  {
-    if (pred)
-      return block_load<T, N>(ptr, overaligned<16>);
-    else
-      return src;
-  }
-
-  template<typename T, int N>
-  oidn_inline void storeBlock(T* ptr, simd<T, N> blk)
-  {
-    block_store(ptr, blk);
-  }
-
-  template<typename T, int N>
-  oidn_inline void storeBlock(T* ptr, simd<T, N> blk, simd_mask<1> pred)
-  {
-    if (pred)
-      block_store(ptr, blk);
-  }
-
+#if defined(OIDN_ARCH_XEHPC)
+  // Textures are Windows-only, which Xe-HPC does not support, see SYCLDevice::init
+  template<>
+  constexpr bool isTextureSupported<SYCLEngine> = false;
+#endif
 #endif
 
-  template<typename T, int N, int blockSize = maxLSCBlockByteSize / sizeof(T), int offset = 0>
-  oidn_inline void loadLargeBlock(const T* ptr, simd<T, N>& dst)
+  // Calls f with the storage of the images of a kernel as an std::integral_constant, instantiating
+  // the texture variant only if the engine supports it
+  template<typename EngineT, typename F>
+  oidn_inline void dispatchImageStorage(bool texture, F&& f)
   {
-    if constexpr (offset + blockSize <= N)
+    if (texture)
     {
-      dst.template select<blockSize, 1>(offset) = loadBlock<T, blockSize>(ptr + offset);
-      loadLargeBlock<T, N, blockSize, offset + blockSize>(ptr, dst);
+      if constexpr (isTextureSupported<EngineT>)
+        f(std::integral_constant<ImageStorage, ImageStorage::Texture>());
+      else
+        throw std::logic_error("texture images are not supported by the engine");
     }
-    else if constexpr (offset < N)
-      loadLargeBlock<T, N, blockSize / 2, offset>(ptr, dst);
+    else
+      f(std::integral_constant<ImageStorage, ImageStorage::Buffer>());
   }
 
-  template<typename T, int N, int blockSize = maxLSCBlockByteSize / sizeof(T)>
-  oidn_inline simd<T, N> loadLargeBlock(const T* ptr)
+OIDN_ARCH_XE_NAMESPACE_END
+
+  // Clamps indices to the range [0, n-1] of a dimension of size n
+  oidn_inline int clampIndex(int i, int n)
   {
-    simd<T, N> dst;
-    loadLargeBlock<T, N, blockSize>(ptr, dst);
-    return dst;
+    return max(min(i, n - 1), 0);
   }
 
-  template<typename T, int N, int blockSize = maxLSCBlockByteSize / sizeof(T), int offset = 0>
-  oidn_inline void storeLargeBlock(T* ptr, simd<T, N>& src)
+  template<int N>
+  oidn_inline simd<int, N> clampIndex(simd<int, N> i, int n)
   {
-    if constexpr (offset + blockSize <= N)
-    {
-      storeBlock<T, blockSize>(ptr + offset, src.template select<blockSize, 1>(offset));
-      storeLargeBlock<T, N, blockSize, offset + blockSize>(ptr, src);
-    }
-    else if constexpr (offset < N)
-      storeLargeBlock<T, N, blockSize / 2, offset>(ptr, src);
+    return max(min(i, n - 1), 0);
+  }
+
+  // Interleaves 4 channels of N FP32 values into N contiguous FP16x4 pixels via stride-2 vector moves
+  template<int N>
+  oidn_inline simd<half, 4 * N> packHalf4(simd<float, N> c0, simd<float, N> c1,
+                                          simd<float, N> c2, simd<float, N> c3)
+  {
+    simd<half, 2 * N> p01, p23;
+    p01.template select<N, 2>(0) = simd<half, N>(c0);
+    p01.template select<N, 2>(1) = simd<half, N>(c1);
+    p23.template select<N, 2>(0) = simd<half, N>(c2);
+    p23.template select<N, 2>(1) = simd<half, N>(c3);
+    simd<uint32_t, 2 * N> packed;
+    packed.template select<N, 2>(0) = p01.template bit_cast_view<uint32_t>();
+    packed.template select<N, 2>(1) = p23.template bit_cast_view<uint32_t>();
+    return packed.template bit_cast_view<half>();
   }
 
   // -----------------------------------------------------------------------------------------------
+  // E3M4 encoding of the predicted-feature logits of the fe_conv: 8-bit floating-point codes with a
+  // sign bit, then featExpBits exponent bits, then featMantBits mantissa bits, of the magnitudes
+  //   (1 + mant / 2^featMantBits) * 2^(exp - featExpBias)  for exp > 0
+  //       (mant / 2^featMantBits) * 2^(1   - featExpBias)  for exp = 0 (the subnormals)
+  // which is the range [-62, 62] with a step of 1/32 below 1 that doubles with every binade above it.
+  // No code is an infinity or a NaN. This halves the feature store/load bandwidth vs FP16.
+  //
+  // The exponent and the mantissa of a code are the low bits of the exponent field and the high bits of
+  // the mantissa field of an FP32 number, which is the value of the code times 2^(featExpBias - 127): the
+  // subnormals of the code are subnormals of FP32 too, which the kernels compute with (IEEE mode).
+  constexpr int featExpBits  = 3;
+  constexpr int featMantBits = 4;
+  constexpr int featExpBias  = 2;
+  static_assert(1 + featExpBits + featMantBits == 8, "the codes must be bytes");
 
-#if defined(OIDN_ARCH_XEHPC) || defined(OIDN_ARCH_XE2)
-  // Xe-HPC/Xe2+ 2D block loads/stores address one channel plane of a tensor as a surface: elements
-  // of a block outside the surface load as zero and are not stored. The restrictions on the
-  // surface, and what guarantees each for the blocked CHW tensors handled here:
-  //  - base address 64-byte aligned: the tensor allocation and the C plane stride are
-  //    (TensorLayoutTraitsChwBc::CByteAlignment)
-  //  - width a multiple of 4 bytes, pitch >= width and a multiple of 16 bytes: both are the row
-  //    size, a whole number of pixels of wByteStride (a multiple of 32) bytes each
-  //  - width >= 64 bytes: a row is at least 2 pixels, the filter pads its input for that
-  //    (UNetFilter::minPaddedTileW)
-  //  - X (in elements) a multiple of 4 bytes: a whole number of pixels
-  //  - block width a multiple of 4 bytes and at most 64 bytes, block height at most 32 rows for
-  //    loads and 8 rows for stores: one 64-byte block per message, the rest is checked by ESIMD
+  constexpr int featCodeShift = 23 - featMantBits;                       // from the code to the FP32 fields
+  constexpr int featCodeMax   = (1 << (featExpBits + featMantBits)) - 1; // largest code without the sign
 
-  // Loads a row from a tensor using LSC 2D block loads with implicit zero padding
-  template<typename DstT, int N, typename SrcT, TensorLayout layout>
-  oidn_inline void loadRow(simd<DstT, N>& row,
-                           const TensorAccessor3D<SrcT, layout>& src,
-                           int ic, int ih, int iw)
+  // Returns 2^e, which may be subnormal
+  constexpr float pow2(int e)
   {
-    constexpr int blockC = TensorByteOffset<SrcT, layout>::blockC;
-    constexpr int lscBlockN = 64 / sizeof(SrcT); // LSC 2D block width in elements
-    static_assert(N % lscBlockN == 0, "row size must be multiple of LSC 2D block width");
-    static_assert(TensorByteOffset<SrcT, layout>::wByteStride % 32 == 0,
-                  "Xe-HPC/Xe2+ 2D block surfaces need pixels of a multiple of 32 bytes");
-
-    const SrcT* surfPtr = &src(ic, 0, 0);
-    const uint surfWidth  = src.getByteOffset.hByteStride - 1; // bytes - 1
-    const uint surfHeight = src.H - 1;                         // rows - 1
-    const uint surfPitch  = surfWidth;
-
-    #pragma unroll
-    for (int n = 0; n < N; n += lscBlockN)
-    {
-      row.template select<lscBlockN, 1>(n) =
-        load_2d<SrcT, lscBlockN, 1>(surfPtr, surfWidth, surfHeight, surfPitch,
-                                    iw * blockC + n, ih);
-    }
+    float v = 1.f;
+    for (; e > 0; --e)
+      v *= 2.f;
+    for (; e < 0; ++e)
+      v *= 0.5f;
+    return v;
   }
 
-  // Loads multiple rows from a tensor using LSC 2D block loads with implicit zero padding
-  template<int numRows, typename DstT, int N, int M, typename SrcT, TensorLayout layout>
-  oidn_inline void loadRows(simd<DstT, N> (&rows)[M],
-                            const TensorAccessor3D<SrcT, layout>& src,
-                            int ic, int ih, int iw)
+  // Returns the codes of the nearest values (ties to the even code), saturated. The values are in units
+  // of the smallest step, 2^(1 - featExpBias - featMantBits), which the weights have folded into the scale
+  // and bias of the fe_conv.
+  template<int N>
+  oidn_inline simd<int8_t, N> floatToE3M4(simd<float, N> v)
   {
-    constexpr int blockC = TensorByteOffset<SrcT, layout>::blockC;
-    constexpr int lscBlockN = 64 / sizeof(SrcT);
-    static_assert(N % lscBlockN == 0, "row size must be multiple of LSC 2D block width");
-    static_assert(TensorByteOffset<SrcT, layout>::wByteStride % 32 == 0,
-                  "Xe-HPC/Xe2+ 2D block surfaces need pixels of a multiple of 32 bytes");
+    // The bits of the magnitude scaled to the FP32 number of its code are, as an integer, the code with
+    // featCodeShift more mantissa bits
+    constexpr float codeScale = pow2(-(126 + featMantBits));
+    simd<float, N> scaled = esimd::abs(v) * codeScale;
+    const simd<int, N> scaledBits = scaled.template bit_cast_view<int>();
+    const simd<float, N> wideCode(scaledBits);
 
-    const SrcT* surfPtr = &src(ic, 0, 0);
-    const uint surfWidth  = src.getByteOffset.hByteStride - 1; // bytes - 1
-    const uint surfHeight = src.H - 1;                         // rows - 1
-    const uint surfPitch  = surfWidth;
+    // Those bits are rounded off by adding a number whose floats are 2^featCodeShift apart, which leaves
+    // the code in the lowest bits of the sum. Values within 2^-18 of a step from a tie may round to
+    // either code: the multiplication and the conversion have rounded them to the tie first.
+    constexpr float roundBase = pow2(23 + featCodeShift);
+    constexpr float roundMax  = roundBase + float(featCodeMax << featCodeShift);
+    simd<float, N> rounded = min(wideCode + roundBase, roundMax);
 
-    #pragma unroll
-    for (int n = 0; n < N; n += lscBlockN)
-    {
-      auto lscBlock = load_2d<SrcT, lscBlockN, numRows>(
-        surfPtr, surfWidth, surfHeight, surfPitch,
-        iw * blockC + n, ih);
-
-      #pragma unroll
-      for (int r = 0; r < numRows; ++r)
-      {
-        rows[r].template select<lscBlockN, 1>(n) =
-          lscBlock.template select<lscBlockN, 1>(r * lscBlockN);
-      }
-    }
-  }
-#else
-  // Loads a row from a tensor using regular LSC block loads with explicit bounds checking and padding
-  template<typename DstT, int N, typename SrcT, TensorLayout layout>
-  oidn_inline void loadRow(simd<DstT, N>& row,
-                           const TensorAccessor3D<SrcT, layout>& src,
-                           int ic, int ih, int iw)
-  {
-    constexpr int blockC = TensorByteOffset<SrcT, layout>::blockC;
-    static_assert(N % blockC == 0, "non-integer width");
-    constexpr int W = N / blockC;
-
-    if (ih < 0 || ih >= src.H)
-    {
-      row = 0;
-      return;
-    }
-
-    if (iw >= 0 && iw + W <= src.W)
-    {
-      // Fast path: load the entire row
-      const SrcT* srcPtr = &src(ic, ih, iw);
-      row = loadLargeBlock<SrcT, N>(srcPtr);
-    }
-    else
-    {
-      // Slow path: load the in-bounds pixels of the row
-      const simd<int, W> iwVec(iw, 1); // iw, iw+1, iw+2, ...
-      simd_mask<W> predVec = (iwVec >= 0) & (iwVec < src.W);
-      simd<uint32_t,  W> srcOffsetVec = src.getByteOffset(ic, ih, 0) +
-                                        iwVec * src.getByteOffset.wByteStride;
-      simd<uintptr_t, W> srcAddrVec   = reinterpret_cast<uintptr_t>(src.ptr) + srcOffsetVec;
-
-      #pragma unroll
-      for (int w = 0; w < W; ++w)
-      {
-        const SrcT* srcPtr = reinterpret_cast<const SrcT*>(uintptr_t(srcAddrVec[w]));
-        row.template select<blockC, 1>(w * blockC) =
-          loadBlock<SrcT, blockC>(srcPtr, predVec.template select<1, 1>(w));
-      }
-    }
+    // The code is the lowest byte of the sum, with the sign bit of the value
+    const simd<uint32_t, N> sign = (simd<uint32_t, N>(v.template bit_cast_view<uint32_t>()) >> 24) & 0x80u;
+    simd<uint32_t, N> code = simd<uint32_t, N>(rounded.template bit_cast_view<uint32_t>()) | sign;
+    return code.template bit_cast_view<int8_t>().template select<N, 4>(0);
   }
 
-  template<int numRows, typename DstT, int N, int M, typename SrcT, TensorLayout layout>
-  oidn_inline void loadRows(simd<DstT, N> (&rows)[M],
-                            const TensorAccessor3D<SrcT, layout>& src,
-                            int ic, int ih, int iw)
+  // Returns the values of the sign-extended codes
+  template<int N>
+  oidn_inline simd<float, N> e3m4ToFloat(simd<int, N> code)
   {
-    #pragma unroll
-    for (int r = 0; r < numRows; ++r)
-      loadRow(rows[r], src, ic, ih + r, iw);
-  }
-#endif
-
-  // Loads a row from a virtually 2x upsampled tensor
-  // alignW must indicate whether iw is even or odd
-  template<int alignW, typename DstT, int N, typename SrcT, TensorLayout layout>
-  oidn_inline void loadUpsampleRow(simd<DstT, N>& row,
-                                   const TensorAccessor3D<SrcT, layout>& src,
-                                   int ic, int ih, int iw)
-  {
-    constexpr int blockC = TensorByteOffset<SrcT, layout>::blockC;
-    static_assert(N % blockC == 0, "non-integer width");
-    constexpr int W = N / blockC;
-    static_assert(W % 2 == 0, "width must be even for 2x upscale");
-
-    ih >>= 1;
-    iw >>= 1;
-
-    constexpr int srcW = (W >> 1) + alignW; // number of source pixels to load
-
-    simd<SrcT, srcW * blockC> srcRow;
-    loadRow(srcRow, src, ic, ih, iw);
-
-    // Upsample by copying the pixels from the source row to the destination row
-    #pragma unroll
-    for (int i = 0; i < W; ++i)
-    {
-      row.template select<blockC, 1>(i * blockC) =
-        srcRow.template select<blockC, 1>(((i + alignW) >> 1) * blockC);
-    }
+    // The extension of the sign leaves copies of it above the exponent, which are masked off
+    constexpr uint32_t fieldMask = 0x80000000u | (uint32_t(featCodeMax) << featCodeShift);
+    constexpr float valueScale = pow2(127 - featExpBias);
+    simd<uint32_t, N> bits = (simd<uint32_t, N>(code) << featCodeShift) & fieldMask;
+    return simd<float, N>(bits.template bit_cast_view<float>()) * valueScale;
   }
 
-#if defined(OIDN_ARCH_XEHPC) || defined(OIDN_ARCH_XE2)
-  // Stores a row to a tensor using LSC 2D block stores which silently drop out-of-bounds writes
-  template<typename SrcT, int N, typename DstT, TensorLayout layout>
-  oidn_inline void storeRow(simd<SrcT, N>& row,
-                            const TensorAccessor3D<DstT, layout>& dst,
-                            int oc, int oh, int ow)
-  {
-    constexpr int blockC = TensorByteOffset<DstT, layout>::blockC;
-    constexpr int lscBlockN = 64 / sizeof(DstT); // LSC 2D block width in elements
-    static_assert(N % lscBlockN == 0, "row size must be multiple of LSC 2D block width");
-    static_assert(TensorByteOffset<DstT, layout>::wByteStride % 32 == 0,
-                  "Xe-HPC/Xe2+ 2D block surfaces need pixels of a multiple of 32 bytes");
-
-    DstT* surfPtr = &dst(oc, 0, 0);
-    const uint surfWidth  = dst.getByteOffset.hByteStride - 1; // bytes - 1
-    const uint surfHeight = dst.H - 1;                         // rows - 1
-    const uint surfPitch  = surfWidth;
-
-    #pragma unroll
-    for (int n = 0; n < N; n += lscBlockN)
-    {
-      store_2d<DstT, lscBlockN, 1>(
-        surfPtr, surfWidth, surfHeight, surfPitch,
-        ow * blockC + n, oh,
-        row.template select<lscBlockN, 1>(n).read());
-    }
-  }
-
-  // Stores multiple rows to a tensor using LSC 2D block stores which silently drop out-of-bounds writes
-  template<int numRows, typename SrcT, int N, int M, typename DstT, TensorLayout layout>
-  oidn_inline void storeRows(simd<SrcT, N> (&rows)[M],
-                             const TensorAccessor3D<DstT, layout>& dst,
-                             int oc, int oh, int ow)
-  {
-    constexpr int blockC = TensorByteOffset<DstT, layout>::blockC;
-    constexpr int lscBlockN = 64 / sizeof(DstT); // LSC 2D block width in elements
-    static_assert(N % lscBlockN == 0, "row size must be multiple of LSC 2D block width");
-    static_assert(TensorByteOffset<DstT, layout>::wByteStride % 32 == 0,
-                  "Xe-HPC/Xe2+ 2D block surfaces need pixels of a multiple of 32 bytes");
-
-    DstT* surfPtr = &dst(oc, 0, 0);
-    const uint surfWidth  = dst.getByteOffset.hByteStride - 1; // bytes - 1
-    const uint surfHeight = dst.H - 1;                         // rows - 1
-    const uint surfPitch  = surfWidth;
-
-    #pragma unroll
-    for (int n = 0; n < N; n += lscBlockN)
-    {
-      simd<DstT, lscBlockN * numRows> lscBlock;
-
-      #pragma unroll
-      for (int r = 0; r < numRows; ++r)
-      {
-        lscBlock.template select<lscBlockN, 1>(r * lscBlockN) =
-          rows[r].template select<lscBlockN, 1>(n);
-      }
-
-      store_2d<DstT, lscBlockN, numRows>(
-        surfPtr, surfWidth, surfHeight, surfPitch,
-        ow * blockC + n, oh,
-        lscBlock);
-    }
-  }
-#else
-  // Stores a row to a tensor using regular LSC block stores with explicit bounds checking
-  template<typename SrcT, int N, typename DstT, TensorLayout layout>
-  oidn_inline void storeRow(simd<SrcT, N>& row,
-                            const TensorAccessor3D<DstT, layout>& dst,
-                            int oc, int oh, int ow)
-  {
-    constexpr int blockC = TensorByteOffset<DstT, layout>::blockC;
-    static_assert(N % blockC == 0, "non-integer width");
-    constexpr int W = N / blockC;
-
-    //if (oh >= dst.H)
-    //  return;
-
-    if (ow + W <= dst.W)
-    {
-      // Fast path: store the entire row
-      DstT* dstPtr = &dst(oc, oh, ow);
-      storeLargeBlock(dstPtr, row);
-    }
-    else
-    {
-      // Slow path: store the in-bounds pixels of the row
-      const simd<int, W> owVec(ow, 1); // ow, ow+1, ow+2, ...
-      simd_mask<W> predVec = owVec < dst.W;
-      simd<uint32_t,  W> dstOffsetVec = dst.getByteOffset(oc, oh, 0) +
-                                        owVec * dst.getByteOffset.wByteStride;
-      simd<uintptr_t, W> dstAddrVec   = reinterpret_cast<uintptr_t>(dst.ptr) + dstOffsetVec;
-
-      #pragma unroll
-      for (int i = 0; i < W; ++i)
-      {
-        DstT* dstPtr = reinterpret_cast<DstT*>(uintptr_t(dstAddrVec[i]));
-        storeBlock(dstPtr, row.template select<blockC, 1>(i * blockC).read(),
-                   predVec.template select<1, 1>(i));
-      }
-    }
-  }
-
-  template<int numRows, typename SrcT, int N, int M, typename DstT, TensorLayout layout>
-  oidn_inline void storeRows(simd<SrcT, N> (&rows)[M],
-                             const TensorAccessor3D<DstT, layout>& dst,
-                             int oc, int oh, int ow)
-  {
-    #pragma unroll
-    for (int r = 0; r < numRows; ++r)
-    {
-      if (oh + r >= dst.H)
-        break;
-      storeRow(rows[r], dst, oc, oh + r, ow);
-    }
-  }
-#endif
+  // Channel alignment of the pixels of the HWC E3M4 logit tensors, which the feature convolution
+  // stores and the input pyramid and the output filter gather: with 16 one-byte channels, a shuffled
+  // output row of the convolution (2 x 8 pixels) is whole 256-byte block messages, which measured faster
+  // than padding less
+  constexpr int feConvDstCAlignment = 16;
 
 OIDN_NAMESPACE_END

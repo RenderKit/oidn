@@ -5,18 +5,21 @@
 
 OIDN_NAMESPACE_BEGIN
 
-  template<typename SrcT, typename DstT, TensorLayout srcLayout, TensorLayout dstLayout>
+  template<DataType srcType, DataType dstType, TensorLayout srcLayout, TensorLayout dstLayout>
   bool tryReorderWeight(Tensor& src, int srcBeginI, int srcI, Tensor& dst, int dstBeginI, int dstI)
   {
     assert(srcBeginI + srcI <= src.getPaddedI());
     assert(dstBeginI + dstI <= dst.getPaddedI());
 
-    if (src.getDataType() != DataTypeOf<SrcT>::value || src.getLayout() != srcLayout ||
-        dst.getDataType() != DataTypeOf<DstT>::value || dst.getLayout() != dstLayout)
+    if (src.getDataType() != srcType || src.getLayout() != srcLayout ||
+        dst.getDataType() != dstType || dst.getLayout() != dstLayout)
       return false;
 
-    TensorAccessor4D<SrcT, srcLayout> srcAcc = src;
-    TensorAccessor4D<DstT, dstLayout> dstAcc = dst;
+    using SrcT = typename StorageTypeOf<srcType>::Type;
+    using DstT = typename StorageTypeOf<dstType>::Type;
+
+    TensorAccessor4D<srcType, srcLayout> srcAcc = src;
+    TensorAccessor4D<dstType, dstLayout> dstAcc = dst;
 
     for (int o = 0; o < dstAcc.O; ++o)
     {
@@ -41,22 +44,26 @@ OIDN_NAMESPACE_BEGIN
     return true;
   }
 
+
   void reorderWeight(Tensor& src, int srcBeginI, int srcI, Tensor& dst, int dstBeginI, int dstI)
   {
     bool ok =
-      tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::oihw>          (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, float, TensorLayout::oihw, TensorLayout::oihw>          (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::OIhw8i8o>      (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, float, TensorLayout::oihw, TensorLayout::OIhw8i8o>      (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::OIhw16i16o>    (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, float, TensorLayout::oihw, TensorLayout::OIhw16i16o>    (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::OIhw2o8i8o2i>  (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::OIhw8i16o2i>   (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::OIhw2o16i16o2i>(src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, float, TensorLayout::oihw, TensorLayout::IOhw8i8o>      (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, float, TensorLayout::oihw, TensorLayout::IOhw16i16o>    (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, half,  TensorLayout::oihw, TensorLayout::ohwi>          (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
-      tryReorderWeight<half, float, TensorLayout::oihw, TensorLayout::ohwi>          (src, srcBeginI, srcI, dst, dstBeginI, dstI);
+      tryReorderWeight<DataType::Float16, DataType::Float16, TensorLayout::oihw, TensorLayout::oihw>          (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float32, TensorLayout::oihw, TensorLayout::oihw>          (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float16, TensorLayout::oihw, TensorLayout::OIhw8i8o>      (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float32, TensorLayout::oihw, TensorLayout::OIhw8i8o>      (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float16, TensorLayout::oihw, TensorLayout::OIhw16i16o>    (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float32, TensorLayout::oihw, TensorLayout::OIhw16i16o>    (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float16, TensorLayout::oihw, TensorLayout::OIhw2o8i8o2i>  (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float16, TensorLayout::oihw, TensorLayout::OIhw8i16o2i>   (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float16, TensorLayout::oihw, TensorLayout::OIhw2o16i16o2i>(src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float32, TensorLayout::oihw, TensorLayout::IOhw8i8o>      (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float32, TensorLayout::oihw, TensorLayout::IOhw16i16o>    (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float16, TensorLayout::oihw, TensorLayout::ohwi>          (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Float16, DataType::Float32, TensorLayout::oihw, TensorLayout::ohwi>          (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Int8,    DataType::Int8,    TensorLayout::oihw, TensorLayout::OIhw32i32o>    (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Int8,    DataType::Int8,    TensorLayout::oihw, TensorLayout::OIhw4o8i8o4i>  (src, srcBeginI, srcI, dst, dstBeginI, dstI) ||
+      tryReorderWeight<DataType::Int8,    DataType::Int8,    TensorLayout::oihw, TensorLayout::OIhw2o8i16o4i> (src, srcBeginI, srcI, dst, dstBeginI, dstI);
 
     if (!ok)
       throw std::logic_error("unsupported weight layout or data type");
@@ -67,15 +74,14 @@ OIDN_NAMESPACE_BEGIN
     reorderWeight(src, 0, src.getI(), dst, 0, dst.getPaddedI());
   }
 
-  template<typename SrcT, typename DstT>
+  template<DataType srcType, DataType dstType>
   bool tryReorderBias(Tensor& src, Tensor& dst)
   {
-    if (src.getDataType() != DataTypeOf<SrcT>::value ||
-        dst.getDataType() != DataTypeOf<DstT>::value)
+    if (src.getDataType() != srcType || dst.getDataType() != dstType)
       return false;
 
-    TensorAccessor1D<SrcT> srcAcc = src;
-    TensorAccessor1D<DstT> dstAcc = dst;
+    TensorAccessor1D<srcType> srcAcc = src;
+    TensorAccessor1D<dstType> dstAcc = dst;
 
     const int srcX = src.getX();
 
@@ -91,8 +97,10 @@ OIDN_NAMESPACE_BEGIN
   void reorderBias(Tensor& src, Tensor& dst)
   {
     bool ok = src.getLayout() == TensorLayout::x && dst.getLayout() == TensorLayout::x &&
-      (tryReorderBias<half, half> (src, dst) ||
-       tryReorderBias<half, float>(src, dst));
+      (tryReorderBias<DataType::Float16, DataType::Float16>(src, dst) ||
+       tryReorderBias<DataType::Float16, DataType::Float32>(src, dst) ||
+       tryReorderBias<DataType::Float32, DataType::Float32>(src, dst) ||
+       tryReorderBias<DataType::Float32, DataType::Float16>(src, dst));
 
     if (!ok)
       throw std::logic_error("unsupported bias layout or data type");

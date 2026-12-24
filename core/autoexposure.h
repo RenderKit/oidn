@@ -41,10 +41,18 @@ OIDN_NAMESPACE_BEGIN
     void setDst(const Ref<Record<float>>& dst) { this->dst = dst; }
     float* getDstPtr() const { return dst->getPtr(); }
 
+    // Temporal exposure smoothing: the brightness (inverse exposure) is averaged, so the stored value is
+    //   1 / (weight / newValue + (1 - weight) / previousValue)
+    // where previousValue is the value already stored in dst (persisted across frames) and is also
+    // the fallback when no valid estimate can be made. A weight of 1 (the default) disables
+    // smoothing and stores the newly computed value directly (fallback 1).
+    void setSmoothing(float weight) { smoothingWeight = weight; }
+
   protected:
     ImageDesc srcDesc;
     Ref<Image> src;
     Ref<Record<float>> dst;
+    float smoothingWeight = 1.f;
 
     int numBinsH;
     int numBinsW;

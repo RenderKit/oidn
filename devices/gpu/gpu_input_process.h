@@ -24,7 +24,7 @@ OIDN_NAMESPACE_BEGIN
     ImageAccessor normal; // auxiliary normal
 
     // Destination
-    TensorAccessor3D<DstT, dstLayout> dst;
+    TensorAccessor3D<DataTypeOf<DstT>::value, dstLayout> dst;
 
     // Tile
     Tile tile;
@@ -39,7 +39,7 @@ OIDN_NAMESPACE_BEGIN
       vec3f value = input.get3(h, w);
 
       // Scale
-      value = value * transferFunc.getInputScale();
+      value = value * transferFunc.getExposure();
 
       // Sanitize
       value = math::clamp(math::nan_to_zero(value), snorm ? -1.f : 0.f, hdr ? FLT_MAX : 1.f);
@@ -178,7 +178,7 @@ OIDN_NAMESPACE_BEGIN
 
 #if !defined(OIDN_COMPILE_METAL_DEVICE)
 
-  template<typename EngineT, typename DstT, TensorLayout dstLayout, int tensorBlockC>
+  template<typename EngineT, typename DstT, TensorLayout dstLayout, int tensorBC>
   class GPUInputProcess : public InputProcess
   {
   public:
@@ -219,7 +219,7 @@ OIDN_NAMESPACE_BEGIN
     template<int dstC>
     void submitImpl()
     {
-      constexpr int dstPaddedC = round_up(dstC, tensorBlockC);
+      constexpr int dstPaddedC = round_up(dstC, tensorBC);
       if (dst->getPaddedC() != dstPaddedC)
         throw std::logic_error("unexpected input processing destination channel count");
 
@@ -232,7 +232,7 @@ OIDN_NAMESPACE_BEGIN
     #else
       // We know the subgroup size only at runtime
       const int subgroupSize = engine->getSubgroupSize();
-      if (tensorBlockC > 1 && subgroupSize % dstPaddedC != 0)
+      if (tensorBC > 1 && subgroupSize % dstPaddedC != 0)
         throw std::logic_error("unsupported input processing destination channel count");
     #endif
 

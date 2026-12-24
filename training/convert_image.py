@@ -17,22 +17,20 @@ def main():
   # Load the input image
   image, _ = load_image(cfg.input)
 
-  # Load metadata for the image if it exists
-  tonemap_exposure = cfg.exposure if cfg.exposure is not None else 1.
-  metadata = load_image_metadata(cfg.input)
-  if metadata:
-    tonemap_exposure = metadata['exposure']
-
-  # Convert the image to tensor
-  image = image_to_tensor(image, batch=True)
+  # Get the tonemap exposure from the command line or the metadata of the image if it exists
+  if cfg.exposure is not None:
+    tonemap_exposure = cfg.exposure
+  else:
+    metadata = load_image_metadata(get_image_name_from_filename(cfg.input))
+    tonemap_exposure = metadata.get('exposure', 1.)
 
   # Transform the image
-  input_feature  = get_image_feature(cfg.input)
-  output_feature = get_image_feature(cfg.output)
-  image = transform_feature(image, input_feature, output_feature, tonemap_exposure)
+  input_aov  = get_aov_from_filename(cfg.input)
+  output_aov = get_aov_from_filename(cfg.output)
+  image = transform_aov(image, input_aov, output_aov, tonemap_exposure)
 
   # Save the image
-  save_image(cfg.output, tensor_to_image(image))
+  save_image(cfg.output, image)
 
 if __name__ == '__main__':
   main()

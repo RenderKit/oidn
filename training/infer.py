@@ -5,8 +5,9 @@
 
 import os
 import time
-import numpy as np
 import torch
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 from config import *
 from util import *
@@ -24,97 +25,119 @@ class Infer(object):
       error('result does not exist')
     self.result_cfg = load_config(result_dir)
     self.device = device
-    self.features = self.result_cfg.features
-    self.main_feature = get_main_feature(self.features)
-    self.aux_features = get_aux_features(self.features)
-    self.all_channels = get_dataset_channels(self.features)
-    self.num_main_channels = len(get_dataset_channels(self.main_feature))
+    self.aovs = get_input_aovs(self.result_cfg.aovs)
+    self.main_aov = get_main_aov(self.aovs)
     self.is_aux = is_aux
+    self.temporal = self.result_cfg.num_timesteps > 1
+
+    # A prefilter takes only the AOV that it prefilters
+    if self.is_aux and self.aovs != {self.main_aov}:
+      error(f'prefilter result {result} has auxiliary AOVs')
+
+    # The input images have all input AOVs of the result unless their AOVs are specified, which does not
+    # apply to a prefilter. The missing AOVs must be optional AOVs of the result: a result trained
+    # without optional AOVs has none to miss.
+    image_aovs = self.aovs if self.is_aux or cfg.aovs is None else set(cfg.aovs)
+    invalid_aovs = image_aovs - self.aovs
+    if invalid_aovs:
+      error('AOVs that are not inputs of the result: ' + ' '.join(sorted(invalid_aovs)))
+    self.missing_aovs = self.aovs - image_aovs
+    optional_aovs = getattr(self.result_cfg, 'optional_aovs', set())
+    required_aovs = self.missing_aovs - optional_aovs
+    if required_aovs:
+      error('result was not trained to do without the AOVs: ' + ' '.join(sorted(required_aovs)))
+    partial_groups = get_partial_aov_groups(optional_aovs, self.missing_aovs)
+    if partial_groups:
+      error('AOVs that can only be missing together: ' + ' '.join(sum(partial_groups, [])))
+    self.aovs = image_aovs
+
+    # The inference settings of the command line apply to the main result only: a prefilter runs at the
+    # input resolution, with the latest checkpoint and without compilation, in inference as in
+    # preprocessing, which has none of these settings
+    self.upscale = 1.   if self.is_aux else cfg.upscale
+    compile_mode = None if self.is_aux else cfg.compile
+    epoch        = None if self.is_aux else cfg.num_epochs
 
     # Initialize the model
-    self.model = get_model(self.result_cfg)
+    self.model = get_model(self.result_cfg, inference_only=True)
     self.model.to(device)
+    if compile_mode:
+      self.model.compile(mode=compile_mode)
 
     # Load the checkpoint
-    checkpoint = load_checkpoint(result_dir, device, cfg.num_epochs, self.model)
+    checkpoint = load_checkpoint(result_dir, device, epoch, self.model)
     self.epoch = checkpoint['epoch']
 
-    # Infer in FP16 if the model was trained with mixed precision
-    if self.result_cfg.precision == 'mixed':
-      self.model.half()
-    if device.type == 'cpu':
+    if self.result_cfg.precision == 'mixed' and device.type == 'cpu':
       self.model.float() # CPU does not support FP16, so convert it back to FP32
-
-    # Initialize the transfer function
-    if not self.is_aux or self.main_feature != 'z':
-      self.transfer = get_transfer_function(self.result_cfg)
-    else:
-      self.transfer = None # already applied to auxiliary depth
 
     # Set the model to evaluation mode
     self.model.eval()
 
-    # Initialize auxiliary feature inference
+    # Initialize auxiliary feature inference, which a prefilter does not have
     self.aux_infers = {}
-    if self.aux_features:
+    if not self.is_aux:
       for aux_result in set(cfg.aux_results):
         aux_infer = Infer(cfg, device, aux_result, is_aux=True)
-        if (aux_infer.main_feature not in self.aux_features) or aux_infer.aux_features:
+        if aux_infer.main_aov not in (self.aovs - {self.main_aov}):
           error(f'result {aux_result} does not correspond to an auxiliary feature')
-        self.aux_infers[aux_infer.main_feature] = aux_infer
+        self.aux_infers[aux_infer.main_aov] = aux_infer
 
   # Inference function
-  def __call__(self, input, exposure=1.):
-    image = input.clone()
+  def __call__(self, input, history=None, exposure=None):
+    amp_enabled = self.result_cfg.precision == 'mixed' and self.device.type != 'cpu'
 
-    # Apply the transfer function to the main feature
-    color = image[:, 0:self.num_main_channels, ...]
-    if self.main_feature == 'hdr':
-      color *= exposure
-    if self.transfer:
-      color = self.transfer.forward(color)
-    image[:, 0:self.num_main_channels, ...] = color
+    input_size  = input[self.main_aov].shape[-2:]
+    output_size = (int(input_size[0] * self.upscale), int(input_size[1] * self.upscale))
 
-    # Pad the output, the width to at least 2 pixels at the coarsest level (2 * alignment) as the
-    # runtime requires
-    shape = image.shape
-    image = F.pad(image, (0, max(round_up(shape[3], self.model.alignment), 2 * self.model.alignment) - shape[3],
-                          0, round_up(shape[2], self.model.alignment) - shape[2]))
+    # Get the size that the model pads the image to for the network
+    padded_output_size = self.model.get_padded_size(output_size if self.temporal else input_size)
 
-    # Prefilter the auxiliary features
-    for aux_feature, aux_infer in self.aux_infers.items():
-      aux_channels = get_dataset_channels(aux_feature)
-      aux_channel_indices = get_channel_indices(aux_channels, self.all_channels)
-      aux = image[:, aux_channel_indices, ...]
-      aux = aux_infer(aux)
-      image[:, aux_channel_indices, ...] = aux
+    # The missing AOVs have the values that they had in training
+    for aov in self.missing_aovs:
+      input[aov] = get_missing_aov_image(aov, input[self.main_aov])
+
+    # Prefilter the auxiliary AOVs
+    for aux_aov, aux_infer in self.aux_infers.items():
+      input[aux_aov] = aux_infer(input)
+
+    # The exposure is passed as a tensor: compiled code is specialized for the value of a number
+    if exposure is not None:
+      exposure = torch.as_tensor(exposure, dtype=torch.float32, device=self.device)
 
     # Filter the main feature
-    if self.result_cfg.precision == 'mixed' and self.device.type != 'cpu':
-      image = image.half()
-    if self.main_feature == 'sh1':
-      # Iterate over x, y, z
-      image = torch.cat([self.model(torch.cat((image[:, i:i+3, ...], image[:, 9:, ...]), 1)) for i in [0, 3, 6]], 1)
+    with torch.autocast('cuda', enabled=amp_enabled):
+      if self.main_aov == 'sh1':
+        # Iterate over x, y, z
+        output_slices = []
+        for i in [0, 3, 6]:
+          input_slice = input
+          input_slice[self.main_aov] = input[self.main_aov][:, i:i+3]
+          output_slices.append(self.model(input_slice, padded_output_size=padded_output_size,
+                                          exposure=exposure)[self.main_aov])
+        output = {self.main_aov: torch.cat(output_slices, dim=1)}
+      else:
+        if self.temporal:
+          # The first frame has no previous frame
+          if history is None:
+            history = self.model.get_initial_history(input, output_size)
+          output, history = self.model(input, history, output_size=output_size,
+                                       padded_output_size=padded_output_size, exposure=exposure)
+        else:
+          output = self.model(input, padded_output_size=padded_output_size, exposure=exposure)
+
+    # Get the final output
+    output_main = output[self.main_aov]
+    output_main = output_main.float()
+    output_main = torch.clamp(output_main, min=0.)
+
+    if self.main_aov != 'col':
+      output_main = torch.clamp(output_main, max=1.)
+
+    if self.temporal:
+      return output_main, history
     else:
-      image = self.model(image)
-    image = image.float()
-
-    # Unpad the output
-    image = image[:, :, :shape[2], :shape[3]]
-
-    # Sanitize the output
-    image = torch.clamp(image, min=0.)
-
-    # Apply the inverse transfer function
-    if self.transfer:
-      image = self.transfer.inverse(image)
-
-    if self.main_feature == 'hdr':
-      image /= exposure
-    else:
-      image = torch.clamp(image, max=1.)
-
-    return image
+      return output_main
 
 def main():
   # Parse the command line arguments
@@ -128,125 +151,156 @@ def main():
   print('Result:', cfg.result)
   print('Epoch:', infer.epoch)
 
-  # Initialize the dataset
-  data_dir = get_data_dir(cfg, cfg.input_data)
-  image_sample_groups = get_image_sample_groups(data_dir, infer.features)
+  # Save the images in background threads to overlap the encoding with inference
+  save_threads = 8
+  save_pool    = ThreadPoolExecutor(max_workers=save_threads)
+  save_futures = deque()
 
-  # Iterate over the images
-  print()
-  output_dir = os.path.join(cfg.output_dir, cfg.input_data)
-  metric_sum = {metric : 0. for metric in cfg.metric}
-  metric_count = 0
+  # Saves an image in the background, waiting for older images to bound the memory usage
+  def save_image_async(filename, image, num_channels):
+    while len(save_futures) >= save_threads:
+      save_futures.popleft().result()
+    save_futures.append(save_pool.submit(save_image, filename, image.cpu(), num_channels=num_channels))
 
-  # Saves an image in different formats
-  def save_images(name, image, image_srgb, num_channels, feature_ext=infer.main_feature):
-    if feature_ext == 'sh1':
-      # Iterate over x, y, z
-      for i, axis in [(0, 'x'), (3, 'y'), (6, 'z')]:
-        save_images(name, image[:, i:i+3], image_srgb[:, i:i+3], num_channels, 'sh1' + axis)
-      return
+  # Iterate over the input datasets
+  for data in cfg.data:
+    data_dir = get_data_dir(cfg, data)
+    image_sample_groups = get_image_sample_groups(data_dir, infer.aovs, target_required=False)
 
-    image      = tensor_to_image(image)
-    image_srgb = tensor_to_image(image_srgb)
-    for format in cfg.format:
-      filename = (name % ('.' + feature_ext)) + '.' + format
-      if format in {'exr', 'pfm', 'phm', 'hdr'}:
-        # Transform to original range
-        if infer.main_feature in {'sh1', 'nrm'}:
-          image = image * 2. - 1. # [0..1] -> [-1..1]
-        save_image(filename, image, num_channels=num_channels[feature_ext])
-      else:
-        save_image(filename, image_srgb, num_channels=num_channels[feature_ext])
+    # Iterate over the images
+    print('\nDataset:', data_dir)
+    output_dir = os.path.join(cfg.output_dir, data)
+    metric_sum = {metric : 0. for metric in cfg.metric}
+    metric_count = 0
 
-  with torch.inference_mode():
-    for group, input_names, target_name in image_sample_groups:
-      # Create the output directory if it does not exist
-      output_group_dir = os.path.join(output_dir, os.path.dirname(group))
-      if not os.path.isdir(output_group_dir):
-        os.makedirs(output_group_dir)
+    # Saves an image to the output directory in different formats, with an optional suffix added to
+    # its name
+    def save_images(name, image, image_srgb, num_channels, feature_ext=infer.main_aov, suffix=''):
+      if feature_ext == 'sh1':
+        # Iterate over x, y, z
+        for i, axis in [(0, 'x'), (3, 'y'), (6, 'z')]:
+          save_images(name, image[:, i:i+3], image_srgb[:, i:i+3], num_channels, 'sh1' + axis, suffix)
+        return
 
-      # Load the target image if it exists
-      target_tonemap_exposure = 1.
+      image      = image.squeeze(0)
+      image_srgb = image_srgb.squeeze(0)
 
-      if target_name:
-        target, target_num_channels = load_image_features(os.path.join(data_dir, target_name), infer.main_feature)
-        target = image_to_tensor(target, batch=True).to(device)
-        target_metadata = load_image_metadata(os.path.join(data_dir, target_name))
+      # Transform to original range
+      if infer.main_aov in {'sh1', 'nrm'}:
+        image = image * 2. - 1. # [0..1] -> [-1..1]
 
-        # Determine the tonemap exposure for the target image
-        if cfg.exposure is not None:
-          target_tonemap_exposure = cfg.exposure
-        elif target_metadata and 'exposure' in target_metadata:
-          target_tonemap_exposure = target_metadata['exposure']
-
-        target_srgb = transform_feature(target, infer.main_feature, 'srgb', target_tonemap_exposure)
-
-      # Iterate over the input images
-      for input_name in input_names:
-        print(input_name % '', '...', end='', flush=True)
-
-        # Load the input image
-        input, input_num_channels = load_image_features(os.path.join(data_dir, input_name), infer.features)
-        input_metadata = load_image_metadata(os.path.join(data_dir, input_name))
-
-        # Determine the tonemap exposure for the input image
-        if cfg.exposure is not None:
-          tonemap_exposure = cfg.exposure
-        elif input_metadata and 'exposure' in input_metadata:
-          tonemap_exposure = input_metadata['exposure']
+      for format in cfg.format:
+        filename = os.path.join(output_dir, name % (suffix + '.' + feature_ext)) + '.' + format
+        if format in {'exr', 'pfm', 'phm', 'hdr'}:
+          save_image_async(filename, image, num_channels[feature_ext])
         else:
-          tonemap_exposure = target_tonemap_exposure
+          save_image_async(filename, image_srgb, num_channels[feature_ext])
 
-        # Compute the autoexposure value
-        exposure = autoexposure(input) if infer.main_feature == 'hdr' else 1.
+    with torch.inference_mode():
+      # Iterate over the image groups
+      for group_name, input_seqs, target_seq, _ in image_sample_groups:
+        # Create the output directory if it does not exist
+        output_group_dir = os.path.join(output_dir, os.path.dirname(group_name))
+        if not os.path.isdir(output_group_dir):
+          os.makedirs(output_group_dir)
 
-        # Infer
-        input = image_to_tensor(input, batch=True).to(device)
-        output = infer(input, exposure)
+        # Iterate over the input sequences
+        for input_seq in input_seqs:
+          # Iterate over the images in the sequence
+          exposure = None
 
-        input = input[:, 0:infer.num_main_channels, ...] # keep only the main feature
-        input_srgb  = transform_feature(input,  infer.main_feature, 'srgb', tonemap_exposure)
-        output_srgb = transform_feature(output, infer.main_feature, 'srgb', tonemap_exposure)
+          for t in range(len(input_seq)):
+            input_name = input_seq[t]
+            target_name = target_seq[t] if target_seq else None
 
-        # Compute metrics
-        metric_str = ''
-        if target_name and cfg.metric:
-          for metric in cfg.metric:
-            value = compare_images(output_srgb, target_srgb, metric)
-            metric_sum[metric] += value
+            tonemap_exposure = 1.
+
+            # Load the target image if it exists
+            if target_name:
+              target = load_image_record(join_image_name(data_dir, target_name), [infer.main_aov],
+                                         device=device)
+              target_main = target[infer.main_aov]
+
+              # Determine the tonemap exposure
+              if cfg.exposure is not None:
+                tonemap_exposure = cfg.exposure
+              elif 'exposure' in target:
+                tonemap_exposure = target['exposure']
+
+              target_srgb = transform_aov(target_main, infer.main_aov, 'srgb', tonemap_exposure)
+
+            print(input_name % '', '...', end='', flush=True)
+
+            # Load the input image
+            input = load_image_record(join_image_name(data_dir, input_name), infer.aovs, device=device)
+            input_main = input[infer.main_aov]
+
+            # Determine the tonemap exposure
+            if cfg.exposure is not None:
+              tonemap_exposure = cfg.exposure
+            elif 'exposure' in input:
+              tonemap_exposure = input['exposure']
+
+            # Compute the autoexposure value
+            if infer.main_aov == 'col':
+              prev_exposure = exposure
+              exposure = autoexposure(input_main.squeeze(0), fallback=prev_exposure)
+              exposure = smooth_autoexposure(exposure, prev_exposure)
+
+            # Infer
+            if infer.temporal:
+              if t == 0:
+                history = None
+              output_main, history = infer(input, history, exposure=exposure)
+            else:
+              output_main = infer(input, exposure=exposure)
+
+            input_srgb  = transform_aov(input_main,  infer.main_aov, 'srgb', tonemap_exposure)
+            output_srgb = transform_aov(output_main, infer.main_aov, 'srgb', tonemap_exposure)
+
+            # Compute metrics
+            metric_str = ''
+            if target_name and cfg.metric:
+              for metric in cfg.metric:
+                value = compare_images(output_srgb, target_srgb, metric)
+                metric_sum[metric] += value
+                if metric_str:
+                  metric_str += ', '
+                metric_str += f'{metric}={value:.4f}'
+              metric_count += 1
+
+            # Save the input and output images
+            output_suffix = '.' + (cfg.result if cfg.output is None else cfg.output)
+            if cfg.num_epochs:
+              output_suffix = f'_{infer.epoch}' + output_suffix
+            if cfg.save_all:
+              save_images(input_name, input_main, input_srgb, input['num_channels'])
+            save_images(input_name, output_main, output_srgb, input['num_channels'], suffix=output_suffix)
+
+            # Print metrics
             if metric_str:
-              metric_str += ', '
-            metric_str += f'{metric}={value:.4f}'
-          metric_count += 1
+              metric_str = ' ' + metric_str
+            print(metric_str)
 
-        # Save the input and output images
-        output_suffix = cfg.result if cfg.output_suffix is None else cfg.output_suffix
-        output_name = input_name % f'.{output_suffix}%s'
-        if cfg.num_epochs:
-          output_name += f'_{epoch}'
-        if cfg.save_all:
-          save_images(os.path.join(output_dir, input_name), input, input_srgb, input_num_channels)
-        save_images(os.path.join(output_dir, output_name), output, output_srgb, input_num_channels)
+          # Save the target image if it exists
+          if cfg.save_all and target_name:
+            save_images(target_name, target_main, target_srgb, target['num_channels'])
 
-        # Print metrics
+    # Print summary
+    if metric_count > 0:
+      metric_str = ''
+      for metric in cfg.metric:
+        value = metric_sum[metric] / metric_count
         if metric_str:
-          metric_str = ' ' + metric_str
-        print(metric_str)
+          metric_str += ', '
+        metric_str += f'{metric}_avg={value:.4f}'
+      print()
+      print(f'{cfg.result}: {metric_str} ({metric_count} images)')
 
-      # Save the target image if it exists
-      if cfg.save_all and target_name:
-        save_images(os.path.join(output_dir, target_name), target, target_srgb, target_num_channels)
-
-  # Print summary
-  if metric_count > 0:
-    metric_str = ''
-    for metric in cfg.metric:
-      value = metric_sum[metric] / metric_count
-      if metric_str:
-        metric_str += ', '
-      metric_str += f'{metric}_avg={value:.4f}'
-    print()
-    print(f'{cfg.result}: {metric_str} ({metric_count} images)')
+  # Wait for the pending images to be saved
+  for future in save_futures:
+    future.result()
+  save_pool.shutdown()
 
 if __name__ == '__main__':
   main()

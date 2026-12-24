@@ -122,12 +122,14 @@ OIDN_NAMESPACE_BEGIN
     Float2 = OIDN_FORMAT_FLOAT2,
     Float3 = OIDN_FORMAT_FLOAT3,
     Float4 = OIDN_FORMAT_FLOAT4,
+    Float3Aligned = OIDN_FORMAT_FLOAT3_ALIGNED, // Float3 aligned to 16 bytes
 
     // 16-bit half-precision floating-point scalar and vector formats
     Half  = OIDN_FORMAT_HALF,
     Half2 = OIDN_FORMAT_HALF2,
     Half3 = OIDN_FORMAT_HALF3,
     Half4 = OIDN_FORMAT_HALF4,
+    Half3Aligned = OIDN_FORMAT_HALF3_ALIGNED, // Half3 aligned to 8 bytes
   };
 
   // Storage modes for buffers
@@ -317,6 +319,124 @@ OIDN_NAMESPACE_BEGIN
   };
 
   // -----------------------------------------------------------------------------------------------
+  // Texture
+  // -----------------------------------------------------------------------------------------------
+
+  // Formats of textures imported from external memory, whose channels are stored in R, G, B, A order
+  // starting at the lowest address (or bit for packed formats), and are converted to and from 32-bit
+  // floating-point by the device
+  enum class TextureFormat
+  {
+    Undefined = OIDN_TEXTURE_FORMAT_UNDEFINED,
+
+    // 32-bit floating-point formats
+    R32Float    = OIDN_TEXTURE_FORMAT_R32_FLOAT,
+    RG32Float   = OIDN_TEXTURE_FORMAT_RG32_FLOAT,
+    RGBA32Float = OIDN_TEXTURE_FORMAT_RGBA32_FLOAT,
+
+    // 16-bit floating-point formats
+    R16Float    = OIDN_TEXTURE_FORMAT_R16_FLOAT,
+    RG16Float   = OIDN_TEXTURE_FORMAT_RG16_FLOAT,
+    RGBA16Float = OIDN_TEXTURE_FORMAT_RGBA16_FLOAT,
+
+    // 16-bit unsigned and signed normalized formats
+    R16UNorm    = OIDN_TEXTURE_FORMAT_R16_UNORM,
+    RG16UNorm   = OIDN_TEXTURE_FORMAT_RG16_UNORM,
+    RGBA16UNorm = OIDN_TEXTURE_FORMAT_RGBA16_UNORM,
+    R16SNorm    = OIDN_TEXTURE_FORMAT_R16_SNORM,
+    RG16SNorm   = OIDN_TEXTURE_FORMAT_RG16_SNORM,
+    RGBA16SNorm = OIDN_TEXTURE_FORMAT_RGBA16_SNORM,
+
+    // 8-bit unsigned and signed normalized formats
+    R8UNorm     = OIDN_TEXTURE_FORMAT_R8_UNORM,
+    RG8UNorm    = OIDN_TEXTURE_FORMAT_RG8_UNORM,
+    RGBA8UNorm  = OIDN_TEXTURE_FORMAT_RGBA8_UNORM,
+    R8SNorm     = OIDN_TEXTURE_FORMAT_R8_SNORM,
+    RG8SNorm    = OIDN_TEXTURE_FORMAT_RG8_SNORM,
+    RGBA8SNorm  = OIDN_TEXTURE_FORMAT_RGBA8_SNORM,
+
+    // 32-bit packed unsigned normalized format with 10-bit R, G, B and 2-bit A channels
+    RGB10A2UNorm = OIDN_TEXTURE_FORMAT_RGB10A2_UNORM,
+  };
+
+  // Texture object with automatic reference counting
+  class TextureRef
+  {
+  public:
+    TextureRef() : handle(nullptr) {}
+    TextureRef(OIDNTexture handle) : handle(handle) {}
+
+    TextureRef(const TextureRef& other) : handle(other.handle)
+    {
+      if (handle)
+        oidnRetainTexture(handle);
+    }
+
+    TextureRef(TextureRef&& other) noexcept : handle(other.handle)
+    {
+      other.handle = nullptr;
+    }
+
+    TextureRef& operator =(const TextureRef& other)
+    {
+      if (&other != this)
+      {
+        if (other.handle)
+          oidnRetainTexture(other.handle);
+        if (handle)
+          oidnReleaseTexture(handle);
+        handle = other.handle;
+      }
+      return *this;
+    }
+
+    TextureRef& operator =(TextureRef&& other) noexcept
+    {
+      std::swap(handle, other.handle);
+      return *this;
+    }
+
+    TextureRef& operator =(OIDNTexture other)
+    {
+      if (other)
+        oidnRetainTexture(other);
+      if (handle)
+        oidnReleaseTexture(handle);
+      handle = other;
+      return *this;
+    }
+
+    ~TextureRef()
+    {
+      if (handle)
+        oidnReleaseTexture(handle);
+    }
+
+    const OIDNTexture& getHandle() const
+    {
+      return handle;
+    }
+
+    operator bool() const
+    {
+      return handle != nullptr;
+    }
+
+    // Releases the texture (decrements the reference count).
+    void release()
+    {
+      if (handle)
+      {
+        oidnReleaseTexture(handle);
+        handle = nullptr;
+      }
+    }
+
+  private:
+    OIDNTexture handle;
+  };
+
+  // -----------------------------------------------------------------------------------------------
   // Semaphore
   // -----------------------------------------------------------------------------------------------
 
@@ -437,6 +557,7 @@ OIDN_NAMESPACE_BEGIN
   // Filter
   // -----------------------------------------------------------------------------------------------
 
+  /*
   // Filter quality/performance modes
   enum class Quality
   {
@@ -446,6 +567,7 @@ OIDN_NAMESPACE_BEGIN
     Balanced = OIDN_QUALITY_BALANCED, // balanced quality/performance (for interactive/real-time rendering)
     High     = OIDN_QUALITY_HIGH,     // high quality (for final-frame rendering)
   };
+  */
 
   // Progress monitor callback function
   using ProgressMonitorFunction = OIDNProgressMonitorFunction;
@@ -551,16 +673,17 @@ OIDN_NAMESPACE_BEGIN
                                pixelByteStride, rowByteStride);
     }
 
-    // Unsets an image parameter of the filter that was previously set.
-    void unsetImage(const char* name)
+    // Sets an image parameter of the filter with data stored in a region of a texture (by default the
+    // whole texture).
+    void setImage(const char* name,
+                  const TextureRef& texture,
+                  size_t x = 0, size_t y = 0,
+                  size_t width = 0, size_t height = 0)
     {
-      oidnUnsetFilterImage(handle, name);
-    }
-
-    OIDN_DEPRECATED("removeImage is deprecated. Use unsetImage instead.")
-    void removeImage(const char* name)
-    {
-      oidnUnsetFilterImage(handle, name);
+      oidnSetFilterTexture(handle, name,
+                           texture.getHandle(),
+                           x, y,
+                           width, height);
     }
 
     // Sets an opaque data parameter of the filter owned by the user and accessible to the host.
@@ -575,18 +698,6 @@ OIDN_NAMESPACE_BEGIN
       oidnUpdateFilterData(handle, name);
     }
 
-    // Unsets an opaque data parameter of the filter that was previously set.
-    void unsetData(const char* name)
-    {
-      oidnUnsetFilterData(handle, name);
-    }
-
-    OIDN_DEPRECATED("removeData is deprecated. Use unsetData instead.")
-    void removeData(const char* name)
-    {
-      oidnUnsetFilterData(handle, name);
-    }
-
     // Sets a boolean parameter of the filter.
     void set(const char* name, bool value)
     {
@@ -599,15 +710,36 @@ OIDN_NAMESPACE_BEGIN
       oidnSetFilterInt(handle, name, value);
     }
 
+    /*
     void set(const char* name, Quality value)
     {
       oidnSetFilterInt(handle, name, static_cast<int>(value));
     }
+    */
 
     // Sets a float parameter of the filter.
     void set(const char* name, float value)
     {
       oidnSetFilterFloat(handle, name, value);
+    }
+
+    // Sets a 2D float vector parameter of the filter (e.g. the jitter offset).
+    void set(const char* name, float x, float y)
+    {
+      oidnSetFilterFloat2(handle, name, x, y);
+    }
+
+    // Unsets a parameter of the filter that was previously set: an image, opaque data, or another
+    // parameter that has no default value (e.g. "exposure").
+    void unset(const char* name)
+    {
+      oidnUnsetFilterParam(handle, name);
+    }
+
+    // Gets a 2D float vector parameter of the filter.
+    void get(const char* name, float& x, float& y) const
+    {
+      oidnGetFilterFloat2(handle, name, &x, &y);
     }
 
     // Gets a parameter of the filter.
@@ -649,6 +781,20 @@ OIDN_NAMESPACE_BEGIN
     }
   #endif
 
+    // Records the execution of the filter of a Direct3D 12 device into the specified command list,
+    // see oidnExecuteD3D12FilterAsync.
+    void executeAsync(ID3D12GraphicsCommandList* commandList)
+    {
+      oidnExecuteD3D12FilterAsync(handle, commandList);
+    }
+
+    // Records the execution of the filter of a Vulkan device into the specified command buffer,
+    // see oidnExecuteVulkanFilterAsync.
+    void executeAsync(VkCommandBuffer_T* commandBuffer)
+    {
+      oidnExecuteVulkanFilterAsync(handle, commandBuffer);
+    }
+
   private:
     OIDNFilter handle;
   };
@@ -665,11 +811,13 @@ OIDN_NAMESPACE_BEGIN
     return oidnGetFilterInt(handle, name);
   }
 
+  /*
   template<>
   inline Quality FilterRef::get(const char* name) const
   {
     return static_cast<Quality>(oidnGetFilterInt(handle, name));
   }
+  */
 
   template<>
   inline float FilterRef::get(const char* name) const
@@ -686,11 +834,13 @@ OIDN_NAMESPACE_BEGIN
   {
     Default = OIDN_DEVICE_TYPE_DEFAULT, // select device automatically
 
-    CPU   = OIDN_DEVICE_TYPE_CPU,   // CPU device
-    SYCL  = OIDN_DEVICE_TYPE_SYCL,  // SYCL device
-    CUDA  = OIDN_DEVICE_TYPE_CUDA,  // CUDA device
-    HIP   = OIDN_DEVICE_TYPE_HIP,   // HIP device
-    Metal = OIDN_DEVICE_TYPE_METAL, // Metal device
+    CPU    = OIDN_DEVICE_TYPE_CPU,    // CPU device
+    SYCL   = OIDN_DEVICE_TYPE_SYCL,   // SYCL device
+    CUDA   = OIDN_DEVICE_TYPE_CUDA,   // CUDA device
+    HIP    = OIDN_DEVICE_TYPE_HIP,    // HIP device
+    Metal  = OIDN_DEVICE_TYPE_METAL,  // Metal device
+    D3D12  = OIDN_DEVICE_TYPE_D3D12,  // Direct3D 12 device
+    Vulkan = OIDN_DEVICE_TYPE_VULKAN, // Vulkan device
   };
 
   // Error codes
@@ -902,6 +1052,45 @@ OIDN_NAMESPACE_BEGIN
     }
   #endif
 
+    // Creates a shared buffer from a Direct3D 12 buffer resource, see oidnNewSharedBufferFromD3D12.
+    // Not a newBuffer overload, which would make newBuffer(0) ambiguous.
+    BufferRef newD3D12Buffer(ID3D12Resource* resource) const
+    {
+      return oidnNewSharedBufferFromD3D12(handle, resource);
+    }
+
+    // Creates a shared buffer from the first byteSize bytes of a Vulkan buffer, see
+    // oidnNewSharedBufferFromVulkan.
+    BufferRef newVulkanBuffer(VkBuffer_T* buffer, size_t byteSize) const
+    {
+      return oidnNewSharedBufferFromVulkan(handle, buffer, byteSize);
+    }
+
+    // Creates a shared texture from a Direct3D 12 texture resource, see oidnNewSharedTextureFromD3D12.
+    TextureRef newD3D12Texture(ID3D12Resource* resource, int numChannels = 0) const
+    {
+      return oidnNewSharedTextureFromD3D12(handle, resource, numChannels);
+    }
+
+    // Creates a shared texture from a view of a Vulkan image with the specified format (a VkFormat) and
+    // size, see oidnNewSharedTextureFromVulkan.
+    TextureRef newVulkanTexture(VkImageView_T* imageView, VkImage_T* image, int format,
+                                size_t width, size_t height, int numChannels = 0) const
+    {
+      return oidnNewSharedTextureFromVulkan(handle, imageView, image, format, width, height, numChannels);
+    }
+
+    // Creates a shared texture by importing external memory from a Win32 handle, see
+    // oidnNewSharedTextureFromWin32Handle.
+    // Ownership of the handle is not transferred to the device, so the application must release it.
+    TextureRef newTexture(ExternalMemoryTypeFlags handleType, void* handle, const void* name,
+                          TextureFormat format, size_t width, size_t height, int numChannels = 0) const
+    {
+      return oidnNewSharedTextureFromWin32Handle(
+        this->handle, static_cast<OIDNExternalMemoryTypeFlags>(handleType), handle, name,
+        static_cast<OIDNTextureFormat>(format), width, height, numChannels);
+    }
+
     // Creates a shared semaphore by importing an external semaphore from a POSIX file descriptor.
     // On success, ownership of the file descriptor is transferred to the device, so the application
     // must not close it; on failure the application retains ownership of it.
@@ -991,7 +1180,7 @@ OIDN_NAMESPACE_BEGIN
                               static_cast<int>(semaphores.size()));
     }
 
-    // Creates a filter of the specified type (e.g. "RT").
+    // Creates a filter of the specified type (e.g. "RTViewportSpatialDenoise").
     FilterRef newFilter(const char* type) const
     {
       return oidnNewFilter(handle, type);
@@ -1074,6 +1263,18 @@ OIDN_NAMESPACE_BEGIN
   inline bool isMetalDeviceSupported(MTLDevice_id device)
   {
     return oidnIsMetalDeviceSupported(device);
+  }
+
+  // Returns whether the specified Direct3D 12 device is supported.
+  inline bool isD3D12DeviceSupported(ID3D12Device* device)
+  {
+    return oidnIsD3D12DeviceSupported(device);
+  }
+
+  // Returns whether the specified Vulkan physical device is supported.
+  inline bool isVulkanDeviceSupported(VkInstance_T* instance, VkPhysicalDevice_T* physicalDevice)
+  {
+    return oidnIsVulkanDeviceSupported(instance, physicalDevice);
   }
 
   // Creates a device of the specified type.
@@ -1167,6 +1368,21 @@ OIDN_NAMESPACE_BEGIN
   inline DeviceRef newMetalDevice(const std::vector<MTLCommandQueue_id>& commandQueues)
   {
     return DeviceRef(oidnNewMetalDevice(commandQueues.data(), static_cast<int>(commandQueues.size())));
+  }
+
+  // Creates a device from the specified Direct3D 12 device.
+  inline DeviceRef newD3D12Device(ID3D12Device* device)
+  {
+    return DeviceRef(oidnNewD3D12Device(device));
+  }
+
+  // Creates a device from the specified Vulkan device and internal queue, see oidnNewVulkanDevice.
+  inline DeviceRef newVulkanDevice(VkInstance_T* instance, VkPhysicalDevice_T* physicalDevice,
+                                   VkDevice_T* device,
+                                   VkQueue_T* internalQueue, uint32_t internalQueueFamilyIndex)
+  {
+    return DeviceRef(oidnNewVulkanDevice(instance, physicalDevice, device,
+                                         internalQueue, internalQueueFamilyIndex));
   }
 
   // -----------------------------------------------------------------------------------------------

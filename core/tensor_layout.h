@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/platform.h"
+#include "common/common.h"
 
 OIDN_NAMESPACE_BEGIN
 
@@ -22,9 +22,12 @@ OIDN_NAMESPACE_BEGIN
     oihw,
     OIhw8i8o,       // blocked
     OIhw16i16o,     // blocked
-    OIhw2o8i8o2i,   // blocked (Xe-HPG DPAS)
-    OIhw8i16o2i,    // blocked (Xe-HPC DPAS)
+    OIhw32i32o,     // blocked
+    OIhw2o8i8o2i,   // blocked (Xe-HPG DPAS, FP16/BF16)
+    OIhw8i16o2i,    // blocked (Xe2/Xe-HPC DPAS, FP16/BF16)
     OIhw2o16i16o2i, // blocked (AMX-FP16)
+    OIhw4o8i8o4i,   // blocked (Xe-HPG DPAS, INT8)
+    OIhw2o8i16o4i,  // blocked (Xe2/Xe-HPC DPAS, INT8)
     IOhw8i8o,       // blocked
     IOhw16i16o,     // blocked
 
@@ -41,13 +44,18 @@ OIDN_NAMESPACE_BEGIN
   struct TensorLayoutTraits<TensorLayout::x>
   {
     template<typename T>
-    struct ByteOffset
+    struct Indexer
     {
       static constexpr oidn_constant uint32_t xByteStride = sizeof(T);
 
-      ByteOffset() = default;
+      // Never accessed. Without it the indexer would be an empty base class, which accessors place at
+      // offset 0 (EBO): that moves their ptr member, shrinks TensorAccessor1D from 24 to 16 bytes, and
+      // shifts the kernel arguments that follow it, for which IGC generates measurably slower code
+      char reserved;
 
-      oidn_host_device_inline uint32_t operator ()(int x) const
+      Indexer() = default;
+
+      oidn_host_device_inline uint32_t getByteOffset(int x) const
       {
         return uint32_t(x) * xByteStride;
       }
@@ -58,26 +66,44 @@ OIDN_NAMESPACE_BEGIN
   struct TensorLayoutTraits<TensorLayout::chw>
   {
     template<typename T>
-    struct ByteOffset
+    struct Indexer
     {
       static constexpr oidn_constant uint32_t wByteStride = sizeof(T);
       uint32_t hByteStride;
       uint32_t cByteStride;
 
-      ByteOffset() = default;
+      Indexer() = default;
 
-      oidn_host_device_inline ByteOffset(int C, int H, int W)
+      oidn_host_device_inline Indexer(int C, int H, int W)
       {
         hByteStride = uint32_t(W) * wByteStride;
         cByteStride = uint32_t(H) * hByteStride;
       }
 
-      oidn_host_device_inline uint32_t operator ()(int c, int h, int w) const
+      oidn_host_device_inline uint32_t getByteOffset(int c, int h, int w) const
       {
         return uint32_t(c) * cByteStride +
                uint32_t(h) * hByteStride +
                uint32_t(w) * wByteStride;
       }
+
+    #if defined(OIDN_COMPILE_SYCL)
+      template<int BW>
+      oidn_inline simd<uint32_t, BW> getByteOffset(int c, int h, simd<int, BW> w) const
+      {
+        return uint32_t(c) * cByteStride +
+               uint32_t(h) * hByteStride +
+               simd<uint32_t, BW>(w) * wByteStride;
+      }
+
+      template<int BW>
+      oidn_inline simd<uint32_t, BW> getByteOffset(int c, simd<int, BW> h, simd<int, BW> w) const
+      {
+        return uint32_t(c) * cByteStride +
+               simd<uint32_t, BW>(h) * hByteStride +
+               simd<uint32_t, BW>(w) * wByteStride;
+      }
+    #endif
     };
   };
 
@@ -85,107 +111,137 @@ OIDN_NAMESPACE_BEGIN
   struct TensorLayoutTraits<TensorLayout::hwc>
   {
     template<typename T>
-    struct ByteOffset
+    struct Indexer
     {
       static constexpr oidn_constant uint32_t cByteStride = sizeof(T);
       uint32_t wByteStride;
       uint32_t hByteStride;
 
-      ByteOffset() = default;
+      Indexer() = default;
 
-      oidn_host_device_inline ByteOffset(int C, int H, int W)
+      oidn_host_device_inline Indexer(int C, int H, int W)
       {
         wByteStride = uint32_t(C) * cByteStride;
         hByteStride = uint32_t(W) * wByteStride;
       }
 
-      oidn_host_device_inline uint32_t operator ()(int c, int h, int w) const
+      oidn_host_device_inline uint32_t getByteOffset(int c, int h, int w) const
       {
         return uint32_t(c) * cByteStride +
                uint32_t(h) * hByteStride +
                uint32_t(w) * wByteStride;
       }
+
+    #if defined(OIDN_COMPILE_SYCL)
+      template<int BW>
+      oidn_inline simd<uint32_t, BW> getByteOffset(int c, int h, simd<int, BW> w) const
+      {
+        return uint32_t(c) * cByteStride +
+               uint32_t(h) * hByteStride +
+               simd<uint32_t, BW>(w) * wByteStride;
+      }
+
+      template<int BW>
+      oidn_inline simd<uint32_t, BW> getByteOffset(int c, simd<int, BW> h, simd<int, BW> w) const
+      {
+        return uint32_t(c) * cByteStride +
+               simd<uint32_t, BW>(h) * hByteStride +
+               simd<uint32_t, BW>(w) * wByteStride;
+      }
+    #endif
     };
   };
 
   struct TensorLayoutTraitsChwBc
   {
-    // Xe-HPC/Xe2+ 2D block loads/stores address a C plane as a surface whose base must be 64-byte
-    // aligned, so the planes are spaced by a multiple of this within an equally aligned allocation
+    // Xe2+ 2D block loads/stores address a C plane as a surface whose base must be 64-byte aligned,
+    // so the planes are spaced by a multiple of this within an equally aligned allocation
     static constexpr oidn_constant uint32_t CByteAlignment = 64;
   };
   static_assert(memoryAlignment % TensorLayoutTraitsChwBc::CByteAlignment == 0,
                 "tensor allocations must keep the C planes aligned");
 
+  // Blocked CHW
   template<typename T, int B>
-  struct TensorByteOffsetChwBc
+  struct TensorIndexerChwBc
   {
-    static constexpr oidn_constant int blockC = B; // block channels
+    static constexpr oidn_constant int BC = B; // BC = block channels (channels per block)
 
     static constexpr oidn_constant uint32_t cByteStride = sizeof(T);
     static constexpr oidn_constant uint32_t wByteStride = B * cByteStride;
     uint32_t hByteStride;
     uint32_t CByteStride;
 
-    TensorByteOffsetChwBc() = default;
+    TensorIndexerChwBc() = default;
 
-    oidn_host_device_inline TensorByteOffsetChwBc(int C, int H, int W)
+    oidn_host_device_inline TensorIndexerChwBc(int C, int H, int W)
     {
       hByteStride = uint32_t(W) * wByteStride;
       CByteStride = round_up(uint32_t(H) * hByteStride, TensorLayoutTraitsChwBc::CByteAlignment);
     }
 
-    oidn_host_device_inline uint32_t operator ()(int c, int h, int w) const
+    oidn_host_device_inline uint32_t getByteOffset(int c, int h, int w) const
     {
-      return uint32_t(c/B) * CByteStride +
-             uint32_t(h)   * hByteStride +
-             uint32_t(w)   * wByteStride +
-             uint32_t(c%B) * cByteStride;
+      return uint32_t(c / B) * CByteStride +
+             uint32_t(h)     * hByteStride +
+             uint32_t(w)     * wByteStride +
+             uint32_t(c % B) * cByteStride;
     }
+
+  #if defined(OIDN_COMPILE_SYCL)
+    template<int BW>
+    oidn_inline simd<uint32_t, BW> getByteOffset(int c, int h, simd<int, BW> w) const
+    {
+      return uint32_t(c / B) * CByteStride +
+             uint32_t(h)     * hByteStride +
+             simd<uint32_t, BW>(w) * wByteStride +
+             uint32_t(c % B) * cByteStride;
+    }
+  #endif
   };
 
   template<>
   struct TensorLayoutTraits<TensorLayout::Chw8c>
   {
     template<typename T>
-    using ByteOffset = TensorByteOffsetChwBc<T, 8>;
+    using Indexer = TensorIndexerChwBc<T, 8>;
   };
 
   template<>
   struct TensorLayoutTraits<TensorLayout::Chw16c>
   {
     template<typename T>
-    using ByteOffset = TensorByteOffsetChwBc<T, 16>;
+    using Indexer = TensorIndexerChwBc<T, 16>;
   };
 
   template<>
   struct TensorLayoutTraits<TensorLayout::Chw32c>
   {
     template<typename T>
-    using ByteOffset = TensorByteOffsetChwBc<T, 32>;
+    using Indexer = TensorIndexerChwBc<T, 32>;
   };
 
   template<>
   struct TensorLayoutTraits<TensorLayout::oihw>
   {
     template<typename T>
-    struct ByteOffset
+    struct Indexer
     {
       static constexpr oidn_constant uint32_t wByteStride = sizeof(T);
       uint32_t hByteStride;
       uint32_t iByteStride;
       uint32_t oByteStride;
 
-      ByteOffset() = default;
+      Indexer() = default;
 
-      oidn_host_device_inline ByteOffset(int O, int I, int H, int W)
+      oidn_host_device_inline Indexer(int O, int I, int H, int W)
       {
         hByteStride = uint32_t(W) * wByteStride;
         iByteStride = uint32_t(H) * hByteStride;
         oByteStride = uint32_t(I) * iByteStride;
       }
 
-      oidn_host_device_inline uint32_t operator ()(int o, int i, int h, int w) const
+      oidn_host_device_inline uint32_t getByteOffset(int o, int i, int h, int w) const
       {
         return uint32_t(o) * oByteStride +
                uint32_t(i) * iByteStride +
@@ -196,9 +252,9 @@ OIDN_NAMESPACE_BEGIN
   };
 
   template<typename T, int B>
-  struct TensorByteOffsetOIhwBiBo
+  struct TensorIndexerOIhwBiBo
   {
-    static constexpr oidn_constant int blockC = B; // block channels
+    static constexpr oidn_constant int BC = B; // BC = block channels (channels per block)
 
     static constexpr oidn_constant uint32_t BoByteStride = sizeof(T);
     static constexpr oidn_constant uint32_t BiByteStride = B * BoByteStride;
@@ -207,16 +263,16 @@ OIDN_NAMESPACE_BEGIN
     uint32_t IByteStride;
     uint32_t OByteStride;
 
-    TensorByteOffsetOIhwBiBo() = default;
+    TensorIndexerOIhwBiBo() = default;
 
-    oidn_host_device_inline TensorByteOffsetOIhwBiBo(int O, int I, int H, int W)
+    oidn_host_device_inline TensorIndexerOIhwBiBo(int O, int I, int H, int W)
     {
       hByteStride = uint32_t(W)     * wByteStride;
       IByteStride = uint32_t(H)     * hByteStride;
       OByteStride = uint32_t(I / B) * IByteStride;
     }
 
-    oidn_host_device_inline uint32_t operator ()(int o, int i, int h, int w) const
+    oidn_host_device_inline uint32_t getByteOffset(int o, int i, int h, int w) const
     {
       return uint32_t(o / B) * OByteStride  +
              uint32_t(i / B) * IByteStride  +
@@ -231,20 +287,27 @@ OIDN_NAMESPACE_BEGIN
   struct TensorLayoutTraits<TensorLayout::OIhw8i8o>
   {
     template<typename T>
-    using ByteOffset = TensorByteOffsetOIhwBiBo<T, 8>;
+    using Indexer = TensorIndexerOIhwBiBo<T, 8>;
   };
 
   template<>
   struct TensorLayoutTraits<TensorLayout::OIhw16i16o>
   {
     template<typename T>
-    using ByteOffset = TensorByteOffsetOIhwBiBo<T, 16>;
+    using Indexer = TensorIndexerOIhwBiBo<T, 16>;
+  };
+
+  template<>
+  struct TensorLayoutTraits<TensorLayout::OIhw32i32o>
+  {
+    template<typename T>
+    using Indexer = TensorIndexerOIhwBiBo<T, 32>;
   };
 
   template<typename T, int B>
-  struct TensorByteOffsetIOhwBiBo
+  struct TensorIndexerIOhwBiBo
   {
-    static constexpr oidn_constant int blockC = B; // block channels
+    static constexpr oidn_constant int BC = B; // BC = block channels (channels per block)
 
     static constexpr oidn_constant uint32_t BoByteStride = sizeof(T);
     static constexpr oidn_constant uint32_t BiByteStride = B * BoByteStride;
@@ -253,16 +316,16 @@ OIDN_NAMESPACE_BEGIN
     uint32_t OByteStride;
     uint32_t IByteStride;
 
-    TensorByteOffsetIOhwBiBo() = default;
+    TensorIndexerIOhwBiBo() = default;
 
-    oidn_host_device_inline TensorByteOffsetIOhwBiBo(int O, int I, int H, int W)
+    oidn_host_device_inline TensorIndexerIOhwBiBo(int O, int I, int H, int W)
     {
       hByteStride = uint32_t(W)     * wByteStride;
       OByteStride = uint32_t(H)     * hByteStride;
       IByteStride = uint32_t(O / B) * OByteStride;
     }
 
-    oidn_host_device_inline uint32_t operator ()(int o, int i, int h, int w) const
+    oidn_host_device_inline uint32_t getByteOffset(int o, int i, int h, int w) const
     {
       return uint32_t(i / B) * IByteStride  +
              uint32_t(o / B) * OByteStride  +
@@ -277,23 +340,24 @@ OIDN_NAMESPACE_BEGIN
   struct TensorLayoutTraits<TensorLayout::IOhw8i8o>
   {
     template<typename T>
-    using ByteOffset = TensorByteOffsetIOhwBiBo<T, 8>;
+    using Indexer = TensorIndexerIOhwBiBo<T, 8>;
   };
 
   template<>
   struct TensorLayoutTraits<TensorLayout::IOhw16i16o>
   {
     template<typename T>
-    using ByteOffset = TensorByteOffsetIOhwBiBo<T, 16>;
+    using Indexer = TensorIndexerIOhwBiBo<T, 16>;
   };
 
+  // Blocked OIhw, four nested blocks outermost-first: Po Qi Ro Si
   template<typename T, int P, int Q, int R, int S>
-  struct TensorByteOffsetOIhwPoQiRoSi
+  struct TensorIndexerOIhwPoQiRoSi
   {
     static_assert(P * R == Q * S, "invalid tensor layout parameters");
 
     static constexpr oidn_constant int B = P * R;
-    static constexpr oidn_constant int blockC = B; // block channels
+    static constexpr oidn_constant int BC = B; // BC = block channels (channels per block)
 
     static constexpr oidn_constant uint32_t SiByteStride = sizeof(T);
     static constexpr oidn_constant uint32_t RoByteStride = S * SiByteStride;
@@ -304,16 +368,16 @@ OIDN_NAMESPACE_BEGIN
     uint32_t IByteStride;
     uint32_t OByteStride;
 
-    TensorByteOffsetOIhwPoQiRoSi() = default;
+    TensorIndexerOIhwPoQiRoSi() = default;
 
-    oidn_host_device_inline TensorByteOffsetOIhwPoQiRoSi(int O, int I, int H, int W)
+    oidn_host_device_inline TensorIndexerOIhwPoQiRoSi(int O, int I, int H, int W)
     {
       hByteStride = uint32_t(W)     * wByteStride;
       IByteStride = uint32_t(H)     * hByteStride;
       OByteStride = uint32_t(I / B) * IByteStride;
     }
 
-    oidn_host_device_inline uint32_t operator ()(int o, int i, int h, int w) const
+    oidn_host_device_inline uint32_t getByteOffset(int o, int i, int h, int w) const
     {
       return uint32_t(o / B)     * OByteStride  +
              uint32_t(i / B)     * IByteStride  +
@@ -330,44 +394,58 @@ OIDN_NAMESPACE_BEGIN
   struct TensorLayoutTraits<TensorLayout::OIhw2o8i8o2i>
   {
     template<typename T>
-    using ByteOffset = TensorByteOffsetOIhwPoQiRoSi<T, 2, 8, 8, 2>;
+    using Indexer = TensorIndexerOIhwPoQiRoSi<T, 2, 8, 8, 2>;
   };
 
   template<>
   struct TensorLayoutTraits<TensorLayout::OIhw8i16o2i>
   {
     template<typename T>
-    using ByteOffset = TensorByteOffsetOIhwPoQiRoSi<T, 1, 8, 16, 2>;
+    using Indexer = TensorIndexerOIhwPoQiRoSi<T, 1, 8, 16, 2>;
   };
 
   template<>
   struct TensorLayoutTraits<TensorLayout::OIhw2o16i16o2i>
   {
     template<typename T>
-    using ByteOffset = TensorByteOffsetOIhwPoQiRoSi<T, 2, 16, 16, 2>;
+    using Indexer = TensorIndexerOIhwPoQiRoSi<T, 2, 16, 16, 2>;
+  };
+
+  template<>
+  struct TensorLayoutTraits<TensorLayout::OIhw4o8i8o4i>
+  {
+    template<typename T>
+    using Indexer = TensorIndexerOIhwPoQiRoSi<T, 4, 8, 8, 4>;
+  };
+
+  template<>
+  struct TensorLayoutTraits<TensorLayout::OIhw2o8i16o4i>
+  {
+    template<typename T>
+    using Indexer = TensorIndexerOIhwPoQiRoSi<T, 2, 8, 16, 4>;
   };
 
   template<>
   struct TensorLayoutTraits<TensorLayout::ohwi>
   {
     template<typename T>
-    struct ByteOffset
+    struct Indexer
     {
       static constexpr oidn_constant uint32_t iByteStride = sizeof(T);
       uint32_t wByteStride;
       uint32_t hByteStride;
       uint32_t oByteStride;
 
-      ByteOffset() = default;
+      Indexer() = default;
 
-      oidn_host_device_inline ByteOffset(int O, int I, int H, int W)
+      oidn_host_device_inline Indexer(int O, int I, int H, int W)
       {
         wByteStride = uint32_t(I) * iByteStride;
         hByteStride = uint32_t(W) * wByteStride;
         oByteStride = uint32_t(H) * hByteStride;
       }
 
-      oidn_host_device_inline uint32_t operator ()(int o, int i, int h, int w) const
+      oidn_host_device_inline uint32_t getByteOffset(int o, int i, int h, int w) const
       {
         return uint32_t(o) * oByteStride +
                uint32_t(i) * iByteStride +
@@ -377,8 +455,11 @@ OIDN_NAMESPACE_BEGIN
     };
   };
 
-  template<typename T, TensorLayout layout>
-  using TensorByteOffset = typename TensorLayoutTraits<layout>::template ByteOffset<T>;
+  // The data type alone determines the storage type; the layout only says how the elements are
+  // blocked and never implies it.
+  template<DataType dataType, TensorLayout layout>
+  using TensorIndexer =
+    typename TensorLayoutTraits<layout>::template Indexer<typename StorageTypeOf<dataType>::Type>;
 
   // -----------------------------------------------------------------------------------------------
 
@@ -386,7 +467,7 @@ OIDN_NAMESPACE_BEGIN
   struct TensorLayoutInfo
   {
     int rank;
-    int blockC;
+    int BC; // BC = block channels: channels per block (1 if the layout is not blocked)
   };
 
   // Returns information about the tensor layout
@@ -416,7 +497,10 @@ OIDN_NAMESPACE_BEGIN
     case TensorLayout::OIhw2o8i8o2i:
     case TensorLayout::OIhw8i16o2i:
       return {4, 16};
+    case TensorLayout::OIhw32i32o:
     case TensorLayout::OIhw2o16i16o2i:
+    case TensorLayout::OIhw4o8i8o4i:
+    case TensorLayout::OIhw2o8i16o4i:
       return {4, 32};
     default:
       throw std::invalid_argument("invalid tensor layout");
@@ -435,9 +519,12 @@ OIDN_NAMESPACE_BEGIN
     case TensorLayout::oihw:           sm << "oihw";           break;
     case TensorLayout::OIhw8i8o:       sm << "OIhw8i8o";       break;
     case TensorLayout::OIhw16i16o:     sm << "OIhw16i16o";     break;
+    case TensorLayout::OIhw32i32o:     sm << "OIhw32i32o";     break;
     case TensorLayout::OIhw2o8i8o2i:   sm << "OIhw2o8i8o2i";   break;
     case TensorLayout::OIhw8i16o2i:    sm << "OIhw8i16o2i";    break;
     case TensorLayout::OIhw2o16i16o2i: sm << "OIhw2o16i16o2i"; break;
+    case TensorLayout::OIhw4o8i8o4i:   sm << "OIhw4o8i8o4i";   break;
+    case TensorLayout::OIhw2o8i16o4i:  sm << "OIhw2o8i16o4i";  break;
     case TensorLayout::IOhw8i8o:       sm << "IOhw8i8o";       break;
     case TensorLayout::IOhw16i16o:     sm << "IOhw16i16o";     break;
     case TensorLayout::hwc:            sm << "hwc";            break;

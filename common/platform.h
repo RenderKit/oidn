@@ -156,6 +156,9 @@
   #endif
 #endif
 
+// Half constants
+#define HLF_MAX 65504.0f
+
 OIDN_NAMESPACE_BEGIN
 
 #if defined(OIDN_COMPILE_SYCL)
@@ -235,6 +238,24 @@ OIDN_NAMESPACE_BEGIN
     return (a + b - c - 1) / b * b + c;
   }
 
+  // Returns true if x is a power of two
+  template<typename Int>
+  oidn_host_device_inline bool isPowerOfTwo(Int x)
+  {
+    return (x > 0) && ((x & (x - 1)) == 0);
+  }
+
+  // Returns the smallest power of two >= x (x >= 1). All uses are constexpr, so the loop is
+  // evaluated at compile time.
+  template<typename Int>
+  oidn_host_device_inline constexpr Int nextPowerOfTwo(Int x)
+  {
+    Int p = 1;
+    while (p < x)
+      p <<= 1;
+    return p;
+  }
+
   // Returns the greatest common divisor of a and b
   template<typename Int>
   oidn_host_device_inline Int gcd(Int a, Int b)
@@ -264,6 +285,7 @@ OIDN_NAMESPACE_BEGIN
   {
     Undefined,
     UInt8,
+    Int8,
     Float16,
     Float32,
   };

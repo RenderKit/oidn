@@ -29,7 +29,7 @@ OIDN_NAMESPACE_BEGIN
 
     if (srcDesc.layout != TensorLayout::chw)
     {
-      const int blockC = getTensorLayoutInfo(srcDesc.layout).blockC;
+      const int BC = getTensorLayoutInfo(srcDesc.layout).BC;
 
       ispc::CPUUpsampleKernel kernel;
       kernel.src = *src;
@@ -41,7 +41,7 @@ OIDN_NAMESPACE_BEGIN
 
       engine->submitFunc([=]
       {
-        parallel_for(kernel.src.C / blockC, kernel.src.H, [&](int cb, int h)
+        parallel_for(kernel.src.C / BC, kernel.src.H, [&](int cb, int h)
         {
           kernelFunc(&kernel, cb, h);
         });

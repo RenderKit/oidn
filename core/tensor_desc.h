@@ -46,9 +46,9 @@ OIDN_NAMESPACE_BEGIN
              std::all_of(dims.begin(), dims.end(), [](int a) { return a >= 0; }) &&
              std::mismatch(dims.begin(), dims.end(), paddedDims.begin(),
                            [](int a, int b) { return a <= b; }).first == dims.end() &&
-             (info.blockC == 1 ||
-               (getRank() == 3 && getPaddedC() % info.blockC == 0) ||
-               (getRank() == 4 && getPaddedO() % info.blockC == 0 && getPaddedI() % info.blockC == 0));
+             (info.BC == 1 ||
+               (getRank() == 3 && getPaddedC() % info.BC == 0) ||
+               (getRank() == 4 && getPaddedO() % info.BC == 0 && getPaddedI() % info.BC == 0));
     }
 
     // Returns the number of dimensions
@@ -113,11 +113,23 @@ OIDN_NAMESPACE_BEGIN
       return dims[dims.size()-2];
     }
 
+    oidn_inline int getPaddedH() const
+    {
+      assert(paddedDims.size() >= 2);
+      return paddedDims[paddedDims.size()-2];
+    }
+
     // Returns the width of the tensor
     oidn_inline int getW() const
     {
       assert(dims.size() >= 2);
       return dims[dims.size()-1];
+    }
+
+    oidn_inline int getPaddedW() const
+    {
+      assert(paddedDims.size() >= 2);
+      return paddedDims[paddedDims.size()-1];
     }
 
     // Helper function for safely multiplying two sizes
@@ -152,11 +164,11 @@ OIDN_NAMESPACE_BEGIN
           layout == TensorLayout::Chw32c)
       {
         // For blocked CHW layouts, the C planes need to be aligned
-        const size_t B = getTensorLayoutInfo(layout).blockC;
-        const size_t cByteStride = elementSize;
-        const size_t wByteStride = mulSize(B, cByteStride);
-        const size_t hByteStride = mulSize(size_t(getW()), wByteStride);
-        const size_t CByteSize   = mulSize(size_t(getH()), hByteStride);
+        // B * elementSize cannot overflow: B is at most 32 and elementSize at most 4
+        const size_t B = getTensorLayoutInfo(layout).BC;
+        const size_t wByteStride = B * elementSize;
+        const size_t hByteStride = mulSize(size_t(getPaddedW()), wByteStride);
+        const size_t CByteSize   = mulSize(size_t(getPaddedH()), hByteStride);
         if (!isAddSafe(CByteSize, TensorLayoutTraitsChwBc::CByteAlignment - 1))
           throw Exception(Error::InvalidArgument, "tensor size is too large");
         const size_t CByteStride = round_up(CByteSize, TensorLayoutTraitsChwBc::CByteAlignment);

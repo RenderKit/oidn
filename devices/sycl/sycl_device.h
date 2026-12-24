@@ -14,14 +14,10 @@ OIDN_NAMESPACE_BEGIN
   enum class SYCLArch
   {
     Unknown,
-    Xe_NoDPAS,
-    XeLP_NoDPAS,
-    XeLPG_NoDPAS,
     Xe,
     XeLPGplus,
     XeHPG,
     XeHPC,
-    XeHPC_NoDPAS,
     Xe2,
     Xe2LPG,
     Xe2HPG,
@@ -33,7 +29,6 @@ OIDN_NAMESPACE_BEGIN
   // Unique code paths for different GPU architectures
   enum class SYCLArchCodepath
   {
-    XeLP,
     XeHPG,
     XeHPC,
     Xe2,
@@ -90,7 +85,7 @@ OIDN_NAMESPACE_BEGIN
     sycl::context syclContext;
     ze_context_handle_t zeContext = nullptr; // Level Zero context
     SYCLArch arch = SYCLArch::Unknown;
-    SYCLArchCodepath archCodepath = SYCLArchCodepath::XeLP;
+    SYCLArchCodepath archCodepath = SYCLArchCodepath::XeHPG;
     int numSubdevices = 0; // autodetect by default
 
     // Used only for initialization

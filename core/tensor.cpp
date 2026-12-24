@@ -44,23 +44,70 @@ OIDN_NAMESPACE_BEGIN
     return this;
   }
 
-#if 0
+#if defined(OIDN_DEBUG_DUMP_TENSORS)
+
+  // Copies tensor data to host memory if necessary
+  static const void* getHostPtr(const Tensor& t, std::vector<uint8_t>& hostBytes)
+  {
+    const auto buf = t.getBuffer();
+    if (buf && buf->getStorage() == Storage::Device)
+    {
+      hostBytes.resize(t.getByteSize());
+      buf->getEngine()->usmCopy(hostBytes.data(), t.getPtr(), t.getByteSize());
+      return hostBytes.data();
+    }
+    return t.getPtr();
+  }
+
+  // Returns the NumPy dtype descriptor string for a given element type
+  template<typename T> static const char* numpyDtype();
+  template<> const char* numpyDtype<float>()    { return "<f4"; }
+  template<> const char* numpyDtype<half>()     { return "<f2"; }
+  template<> const char* numpyDtype<uint8_t>()  { return "|u1"; }
+  template<> const char* numpyDtype<int8_t>()   { return "|i1"; }
+
+  // Writes a raw array to a NumPy .npy file (v1.0, C order)
+  static void writeNumpyFile(const std::string& filename,
+                             const void* data, size_t elementSize, size_t numElements,
+                             const char* dtype, int rank, const int* shape)
+  {
+    std::ofstream file(filename, std::ios::binary);
+    if (file.fail())
+      throw std::runtime_error("cannot open file: " + filename);
+
+    // Build shape string
+    std::string shapeStr = "(";
+    for (int i = 0; i < rank; ++i)
+    {
+      if (i > 0) shapeStr += ", ";
+      shapeStr += std::to_string(shape[i]);
+    }
+    if (rank == 1)
+      shapeStr += ","; // trailing comma required for 1-tuple
+    shapeStr += ")";
+
+    // Build header dict (NumPy v1.0 format)
+    std::string header = std::string("{'descr': '") + dtype + "', 'fortran_order': False, 'shape': " + shapeStr + ", }";
+
+    // Pad header so that 10 (magic+version+len field) + HEADER_LEN is a multiple of 64
+    const size_t prefixSize = 10;
+    const size_t minHeaderLen = header.size() + 1; // +1 for '\n'
+    const size_t headerLen = ((prefixSize + minHeaderLen + 63) / 64) * 64 - prefixSize;
+    header += std::string(headerLen - minHeaderLen, ' ');
+    header += '\n';
+
+    const uint8_t magic[] = {0x93, 'N', 'U', 'M', 'P', 'Y', 0x01, 0x00};
+    file.write(reinterpret_cast<const char*>(magic), sizeof(magic));
+    const uint16_t hdrLen = static_cast<uint16_t>(headerLen);
+    file.write(reinterpret_cast<const char*>(&hdrLen), sizeof(hdrLen));
+    file.write(header.data(), header.size());
+    file.write(reinterpret_cast<const char*>(data), numElements * elementSize);
+  }
+
   uint32_t Tensor::getHash() const
   {
     std::vector<uint8_t> hostBytes;
-    const uint8_t* bytes;
-
-    if (buffer && buffer->getStorage() == Storage::Device)
-    {
-      // Copy the tensor to the host
-      hostBytes.resize(getByteSize());
-      getBuffer()->getEngine()->usmCopy(hostBytes.data(), getPtr(), getByteSize());
-      bytes = hostBytes.data();
-    }
-    else
-    {
-      bytes = static_cast<const uint8_t*>(getPtr());
-    }
+    const auto* bytes = static_cast<const uint8_t*>(getHostPtr(*this, hostBytes));
 
     const size_t numBytes = getByteSize();
     uint32_t hash = 0x811c9dc5;
@@ -72,56 +119,70 @@ OIDN_NAMESPACE_BEGIN
     return hash;
   }
 
-  void Tensor::dump(const std::string& filenamePrefix)
+  void Tensor::dump(const std::string& filename) const
   {
-    if (dataType == DataType::Float32 && layout == TensorLayout::chw)
-      dumpImpl<float, TensorLayout::chw>(filenamePrefix);
+    std::vector<uint8_t> hostBytes;
+    const void* hostPtr = getHostPtr(*this, hostBytes);
+
+    if      (dataType == DataType::Float32 && layout == TensorLayout::chw)
+      dumpImpl<float, TensorLayout::chw>(hostPtr, filename);
     else if (dataType == DataType::Float32 && layout == TensorLayout::Chw8c)
-      dumpImpl<float, TensorLayout::Chw8c>(filenamePrefix);
+      dumpImpl<float, TensorLayout::Chw8c>(hostPtr, filename);
     else if (dataType == DataType::Float32 && layout == TensorLayout::Chw16c)
-      dumpImpl<float, TensorLayout::Chw16c>(filenamePrefix);
+      dumpImpl<float, TensorLayout::Chw16c>(hostPtr, filename);
+    else if (dataType == DataType::Float32 && layout == TensorLayout::Chw32c)
+      dumpImpl<float, TensorLayout::Chw32c>(hostPtr, filename);
+    else if (dataType == DataType::Float32 && layout == TensorLayout::hwc)
+      dumpImpl<float, TensorLayout::hwc>(hostPtr, filename);
     else if (dataType == DataType::Float16 && layout == TensorLayout::chw)
-      dumpImpl<half, TensorLayout::chw>(filenamePrefix);
+      dumpImpl<half, TensorLayout::chw>(hostPtr, filename);
+    else if (dataType == DataType::Float16 && layout == TensorLayout::Chw8c)
+      dumpImpl<half, TensorLayout::Chw8c>(hostPtr, filename);
     else if (dataType == DataType::Float16 && layout == TensorLayout::Chw16c)
-      dumpImpl<half, TensorLayout::Chw16c>(filenamePrefix);
+      dumpImpl<half, TensorLayout::Chw16c>(hostPtr, filename);
+    else if (dataType == DataType::Float16 && layout == TensorLayout::Chw32c)
+      dumpImpl<half, TensorLayout::Chw32c>(hostPtr, filename);
     else if (dataType == DataType::Float16 && layout == TensorLayout::hwc)
-      dumpImpl<half, TensorLayout::hwc>(filenamePrefix);
+      dumpImpl<half, TensorLayout::hwc>(hostPtr, filename);
+    else if (dataType == DataType::UInt8 && layout == TensorLayout::chw)
+      dumpImpl<uint8_t, TensorLayout::chw>(hostPtr, filename);
+    else if (dataType == DataType::UInt8 && layout == TensorLayout::Chw8c)
+      dumpImpl<uint8_t, TensorLayout::Chw8c>(hostPtr, filename);
+    else if (dataType == DataType::UInt8 && layout == TensorLayout::Chw16c)
+      dumpImpl<uint8_t, TensorLayout::Chw16c>(hostPtr, filename);
+    else if (dataType == DataType::UInt8 && layout == TensorLayout::Chw32c)
+      dumpImpl<uint8_t, TensorLayout::Chw32c>(hostPtr, filename);
+    else if (dataType == DataType::UInt8 && layout == TensorLayout::hwc)
+      dumpImpl<uint8_t, TensorLayout::hwc>(hostPtr, filename);
+    else if (dataType == DataType::Int8 && layout == TensorLayout::hwc)
+      dumpImpl<int8_t, TensorLayout::hwc>(hostPtr, filename);
+    else if (dataType == DataType::Int8 && layout == TensorLayout::chw)
+      dumpImpl<int8_t, TensorLayout::chw>(hostPtr, filename);
     else
-      throw std::runtime_error("tensor dump not implemented");
+      throw std::runtime_error("tensor dump not supported for this layout/datatype combination");
   }
 
   template<typename T, TensorLayout accessorLayout>
-  void Tensor::dumpImpl(const std::string& filenamePrefix)
+  void Tensor::dumpImpl(const void* hostPtr, const std::string& filename) const
   {
-    if (buffer && buffer->getStorage() == Storage::Device)
-      throw std::runtime_error("tensor dump not implemented for device storage");
+    // Construct the accessor with padded dimensions so its byte strides match the actual
+    // memory layout; iterate only the logical extents below to skip any spatial padding.
+    const TensorAccessor3D<DataTypeOf<T>::value, accessorLayout> acc(
+      const_cast<void*>(hostPtr), getPaddedC(), getPaddedH(), getPaddedW());
 
-    TensorAccessor3D<T, accessorLayout> acc = *this;
+    // Repack into a contiguous CHW array at the original element type (no conversion)
+    const int C = getC(), H = getH(), W = getW();
+    std::vector<T> data;
+    data.reserve(size_t(C) * H * W);
+    for (int c = 0; c < C; ++c)
+      for (int h = 0; h < H; ++h)
+        for (int w = 0; w < W; ++w)
+          data.push_back(acc(c, h, w));
 
-    for (int c = 0; c < acc.C; ++c)
-    {
-      // Open the file
-      const std::string filename = filenamePrefix + toString(c) + ".pfm";
-      std::ofstream file(filename, std::ios::binary);
-      if (file.fail())
-        throw std::runtime_error("cannot open image file: " + std::string(filename));
-
-      // Write the header
-      file << "Pf" << std::endl;
-      file << acc.W << " " << acc.H << std::endl;
-      file << "-1.0" << std::endl;
-
-      // Write the pixels
-      for (int h = acc.H-1; h >= 0; --h)
-      {
-        for (int w = 0; w < acc.W; ++w)
-        {
-          const float x = acc(c, h, w);
-          file.write((char*)&x, sizeof(float));
-        }
-      }
-    }
+    const int shape[3] = {C, H, W};
+    writeNumpyFile(filename + ".npy", data.data(), sizeof(T), data.size(), numpyDtype<T>(), 3, shape);
   }
+
 #endif
 
   // -----------------------------------------------------------------------------------------------

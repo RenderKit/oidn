@@ -63,22 +63,10 @@ add_library(OpenImageDenoise_device_hip SHARED ${OIDN_HIP_SOURCES} ${OIDN_GPU_SO
 
 set_target_properties(OpenImageDenoise_device_hip PROPERTIES
   OUTPUT_NAME ${OIDN_LIBRARY_NAME}_device_hip
-  CXX_STANDARD 17
 )
 if(OIDN_LIBRARY_VERSIONED)
   set_target_properties(OpenImageDenoise_device_hip PROPERTIES VERSION ${PROJECT_VERSION})
 endif()
-
-configure_file(
-  "${OIDN_ROOT_SOURCE_DIR}/external/composable_kernel/include/ck/config.h.in"
-  "${OIDN_ROOT_SOURCE_DIR}/external/composable_kernel/include/ck/config.h"
-)
-
-target_include_directories(OpenImageDenoise_device_hip
-  PRIVATE
-    "${OIDN_ROOT_SOURCE_DIR}/external/composable_kernel/include"
-    "${OIDN_ROOT_SOURCE_DIR}/external/composable_kernel/library/include"
-)
 
 target_compile_definitions(OpenImageDenoise_device_hip PRIVATE
   CK_ENABLE_INT8

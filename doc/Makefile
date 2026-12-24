@@ -2,7 +2,7 @@ SHELL := /bin/bash
 
 webpages := $(addprefix www/, $(addsuffix .html, index documentation gallery downloads related_projects legal))
 process_version := $(addprefix tmp/, $(addsuffix .md, downloads readme_head))
-tmptexfiles := $(addprefix tmp/, $(addsuffix .tex, overview changelog compilation api examples training))
+tmptexfiles := $(addprefix tmp/, $(addsuffix .tex, overview changelog compilation api examples))
 images_jpg := $(addprefix images/, $(addsuffix .jpg, cabins_2spp_input cabins_2spp_oidn cabins1_16spp_input cabins1_16spp_oidn cabins2_16spp_input cabins2_16spp_oidn bistro_64spp_input bistro_64spp_oidn bistro2_16spp_input bistro2_16spp_oidn bistro3_16spp_input bistro3_16spp_oidn sponza_16spp_input sponza_16spp_oidn mazda_4spp_input mazda_4spp_oidn mazda_64spp_input mazda_64spp_oidn mazda_firsthit_512spp_albedo mazda_nondeltahit_512spp_albedo mazda_firsthit_512spp_normal mazda_nondeltahit_512spp_normal villa_32spp_input villa_32spp_oidn villa2_16spp_input villa2_16spp_oidn artdeco_2048spp_input artdeco_2048spp_oidn))
 images_png := $(addprefix images/, $(addsuffix .png, blacktocat))
 images_fig :=
@@ -132,7 +132,7 @@ convert_image_alt_to_caption = perl -0pe 's/!\[((?:\[.*?\]|.)+?)\]\((.*?)\)/![]\
 tmp/api.md: api.md tmp/links.md tmp/images_web.md
 	$(PANDOC) $+ --indented-code-classes=cpp -t markdown-fenced_code_attributes -o $@
 
-../README.md: tmp/readme_head.md overview.md compilation.md documentation.md tmp/api.md examples.md training.md tmp/links.md tmp/images_web.md
+../README.md: tmp/readme_head.md overview.md compilation.md documentation.md tmp/api.md examples.md tmp/links.md tmp/images_web.md
 	$(PANDOC) $+ -t gfm | $(convert_image_alt_to_caption) > $@
 
 ## -----------------------------------------------------------------------------
@@ -147,7 +147,12 @@ tmp/%.tex: filter-latex.py %.md tmp/links.md tmp/images_local_pdf.md
 tmp/api.tex: filter-latex.py api.md tmp/links.md tmp/images_local_pdf.md
 	$(markdown2tex) --indented-code-classes=cpp
 
-tmp/changelog.tex: filter-latex.py tmp/changelog.md tmp/links.md tmp/images_local_pdf.md
+# The PDF has the version history of only the current and the previous major version
+tmp/changelog_pdf.md: tmp/changelog.md tmp/version
+	awk -v version="`cat tmp/version`" \
+	  '/^### Changes in v/ { skip = int(substr($$4, 2)) < int(version) - 1 } !skip' $< > $@
+
+tmp/changelog.tex: filter-latex.py tmp/changelog_pdf.md tmp/links.md tmp/images_local_pdf.md
 	$(markdown2tex)
 
 ../readme.pdf: readme.tex $(tmptexfiles) $(wildcard oidn-doc/intel-spec.cls) preamble.tex tmp/version $(pdfimages)

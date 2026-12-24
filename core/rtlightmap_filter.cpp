@@ -11,13 +11,17 @@
 OIDN_NAMESPACE_BEGIN
 
   RTLightmapFilter::RTLightmapFilter(const Ref<Device>& device)
-    : UNetFilter(device)
+    : KPUNetFilter(device)
   {
     hdr = true;
 
+    // The KxK kernel-prediction filter each model was trained with, which applies to user weights too
+    models.col.filterK = 3;
+    models.dir.filterK = 3;
+
   #if defined(OIDN_FILTER_RTLIGHTMAP)
-    models.hdr = {blobs::weights::rtlightmap_hdr};
-    models.dir = {blobs::weights::rtlightmap_dir};
+    models.col.base = blobs::weights::rtlightmap_hdr;
+    models.dir.base = blobs::weights::rtlightmap_dir;
   #endif
   }
 
@@ -36,19 +40,7 @@ OIDN_NAMESPACE_BEGIN
     else if (name == "output")
       setParam(output, image);
     else
-      device->printWarning("unknown filter parameter or type mismatch: '" + name + "'");
-
-    dirty = true;
-  }
-
-  void RTLightmapFilter::unsetImage(const std::string& name)
-  {
-    if (name == "color")
-      removeParam(color);
-    else if (name == "output")
-      removeParam(output);
-    else
-      device->printWarning("unknown filter parameter or type mismatch: '" + name + "'");
+      KPUNetFilter::setImage(name, image);
 
     dirty = true;
   }
@@ -61,7 +53,7 @@ OIDN_NAMESPACE_BEGIN
       hdr = !directional;
     }
     else
-      UNetFilter::setInt(name, value);
+      KPUNetFilter::setInt(name, value);
 
     dirty = true;
   }
@@ -71,7 +63,23 @@ OIDN_NAMESPACE_BEGIN
     if (name == "directional")
       return directional;
     else
-      return UNetFilter::getInt(name);
+      return KPUNetFilter::getInt(name);
+  }
+
+  void RTLightmapFilter::unset(const std::string& name)
+  {
+    if (name == "color")
+      unsetParam(color);
+    else if (name == "output")
+      unsetParam(output);
+    else
+    {
+      // opaque data (weights), scalar params and the exposure are handled by the base filter
+      KPUNetFilter::unset(name);
+      return;
+    }
+
+    dirty = true;
   }
 
 OIDN_NAMESPACE_END

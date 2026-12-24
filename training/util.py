@@ -16,6 +16,8 @@ import torch.nn as nn
 import torch.multiprocessing as mp
 import torch.distributed as dist
 
+import package
+
 WORKER_RANK = 0
 WORKER_UID = '%08x.%s.%s' % (int(time.time()), socket.gethostname(), os.getpid())
 
@@ -47,10 +49,9 @@ def get_path_ext(path):
 ## File I/O
 ## -----------------------------------------------------------------------------
 
-# Loads an object from a JSON file
+# Loads an object from a JSON file, extracted or packaged
 def load_json(filename):
-  with open(filename, 'r') as f:
-    return json.load(f)
+  return json.loads(package.read_file(filename))
 
 # Saves an object into a JSON file
 def save_json(filename, obj):
@@ -90,6 +91,9 @@ def save_zip(output_filename, input_filenames, root_dir=None):
 ## PyTorch utils
 ## -----------------------------------------------------------------------------
 
+def get_device_id(rank, cfg):
+  return cfg.device_id + rank
+
 # Starts worker processes
 def start_workers(cfg, worker_fn):
   if cfg.num_devices > 1:
@@ -99,19 +103,16 @@ def start_workers(cfg, worker_fn):
     worker_fn(0, cfg)
 
 # Initializes a worker process and returns whether running in distributed mode
-def init_worker(rank, cfg):
+def init_worker(rank, cfg, device):
   if cfg.num_devices > 1:
-    # Set 'fork' multiprocessing start method for improved DataLoader performance
-    # We must set it explicitly as spawned processes have the 'spawn' method set by default
-    mp.set_start_method('fork', force=True)
-
     # Initialize the process group
     os.environ['MASTER_ADDR'] = 'localhost'
     os.environ['MASTER_PORT'] = '12355'
 
     dist.init_process_group(backend='nccl',
                             rank=rank, world_size=cfg.num_devices,
-                            init_method='env://')
+                            init_method='env://',
+                            device_id=device)
 
     # Set the global rank for this worker process
     global WORKER_RANK
@@ -129,9 +130,9 @@ def cleanup_worker(cfg):
     dist.destroy_process_group()
 
 # Initializes and returns the PyTorch device with the specified ID
-def init_device(cfg, id=0):
+def init_device(cfg, device_id=0):
   if cfg.device == 'cuda':
-    device = torch.device(cfg.device, id)
+    device = torch.device(cfg.device, device_id)
 
     if cfg.deterministic:
       torch.backends.cudnn.benchmark = False
@@ -139,7 +140,7 @@ def init_device(cfg, id=0):
     else:
       torch.backends.cudnn.benchmark = True # higher performance
 
-    torch.cuda.set_device(id)
+    torch.cuda.set_device(device_id)
     device_name = torch.cuda.get_device_name()
   elif cfg.device == 'mps':
     device = torch.device(cfg.device)
@@ -150,7 +151,12 @@ def init_device(cfg, id=0):
   else:
     error('invalid device')
 
-  print(f'Device {id:2}:', device_name)
+  # Debug mode
+  if cfg.debug:
+    torch.autograd.set_detect_anomaly(True)
+    device_name += ' (Debug)'
+    print(f'Device {device_id:2}:', device_name)
+
   return device
 
 # Generates a random float in [0, 1)
@@ -174,10 +180,11 @@ def randperm(n):
 
 # Simple progress bar
 class ProgressBar(object):
-  def __init__(self, total, prefix='Progress:', width=50):
+  def __init__(self, total, prefix='Progress:', width=40):
     self.total = total
     self.prefix = prefix
     self.width = width
+    self.prev_line_len = 0
     self._start()
 
   def _start(self):
@@ -187,9 +194,10 @@ class ProgressBar(object):
     self.update(0)
     return self
 
-  def update(self, value):
+  # Updates the progress bar progress, and returns whether the display was updated
+  def update(self, value, suffix=''):
     if self._finished:
-      return
+      return False
     self.value = value
     ratio = float(value) / self.total
     percent = 100 * ratio
@@ -198,16 +206,22 @@ class ProgressBar(object):
       self._percent = percent
       self._fill = fill
       bar = '=' * fill + '.' * (self.width - fill)
-      sys.stdout.write('\r%s [%s] %5.1f%%' % (self.prefix, bar, percent))
+      line = '\r%s [%s] %5.1f%% %s' % (self.prefix, bar, percent, suffix)
+      sys.stdout.write(line)
       sys.stdout.flush()
+      self.prev_line_len = len(line)
+      return True
+    else:
+      return False
 
-  def next(self):
-    self.update(self.value + 1)
+  # Advances the progress bar by one step, and returns whether the display was updated
+  def next(self, suffix=''):
+    return self.update(self.value + 1, suffix)
 
   def finish(self, suffix=''):
     self.update(self.total)
     if suffix:
-      sys.stdout.write('\r' + ' ' * (len(self.prefix) + self.width + 10))
+      sys.stdout.write('\r' + ' ' * self.prev_line_len)
       sys.stdout.write('\r%s %s' % (self.prefix, suffix))
     sys.stdout.write('\n')
     sys.stdout.flush()

@@ -17,6 +17,7 @@ OIDN_NAMESPACE_BEGIN
   class Subdevice;
   class Engine;
   class Buffer;
+  class Texture;
   class Semaphore;
   class Filter;
 
@@ -48,6 +49,24 @@ OIDN_NAMESPACE_BEGIN
     virtual Data getData(const std::string& name) const;
   };
 
+  // The native tensor and weight format a device runs convolutions of one weight precision in,
+  // returned by Device::getTensorTraits(). A device has one of these per supported precision.
+  struct DeviceTensorTraits
+  {
+    DataType     actDataType    = DataType::Undefined; // activation data type
+    DataType     weightDataType = DataType::Undefined; // Undefined = the precision is unsupported
+    // FP32 when quantized (like the scales), else whatever the device's float convs take,
+    // which is the activation type on CUDA/HIP/AMX but FP32 on the other CPU paths
+    DataType     biasDataType   = DataType::Undefined;
+    TensorLayout actLayout      = TensorLayout::Undefined;
+    TensorLayout weightLayout   = TensorLayout::Undefined;
+    int          BC             = 0; // block channels: the granularity tensors are padded to
+
+    bool isSupported() const { return weightDataType != DataType::Undefined; }
+
+    bool isQuantized() const { return weightDataType == DataType::Int8; }
+  };
+
   class Device : public RefCount, public Verbose
   {
   public:
@@ -77,12 +96,20 @@ OIDN_NAMESPACE_BEGIN
     Ref<Buffer> newUserBuffer(size_t byteSize, Storage storage);
     Ref<Buffer> newUserBuffer(void* ptr, size_t byteSize);
     Ref<Buffer> newNativeUserBuffer(void* handle);
+    Ref<Buffer> newNativeUserBuffer(void* handle, size_t byteSize);
 
     Ref<Buffer> newExternalUserBuffer(ExternalMemoryTypeFlags fdType,
                                       int fd, size_t byteSize);
 
     Ref<Buffer> newExternalUserBuffer(ExternalMemoryTypeFlags handleType,
                                       void* handle, const void* name, size_t byteSize);
+
+    // Texture of the graphics API of the device, using the first C channels (all if 0)
+    Ref<Texture> newNativeTexture(void* handle, int C);
+    Ref<Texture> newNativeTexture(void* viewHandle, void* imageHandle, int format, size_t W, size_t H, int C);
+    Ref<Texture> newExternalTexture(ExternalMemoryTypeFlags handleType, void* handle, const void* name,
+                                    TextureFormat format, size_t W, size_t H, int C);
+    bool isTextureSupported() const { return textureSupported; }
 
     // Filter
     Ref<Filter> newFilter(const std::string& type);
@@ -95,12 +122,12 @@ OIDN_NAMESPACE_BEGIN
 
     oidn_inline std::mutex& getMutex() { return mutex; }
 
-    // Native tensor layout
-    DataType getTensorDataType() const { return tensorDataType; }
-    DataType getWeightDataType() const { return weightDataType; }
-    TensorLayout getTensorLayout() const { return tensorLayout; }
-    TensorLayout getWeightLayout() const { return weightLayout; }
-    int getTensorBlockC() const { return tensorBlockC; }
+    // Returns the format the device runs convolutions of the given precision in. The precision may
+    // be named by either its weight data type (Int8) or its activation data type (UInt8); both
+    // select the same format. Either float precision runs in the device's default float format,
+    // whatever its width.
+    const DeviceTensorTraits& getTensorTraits(DataType dataType) const;
+
     int getMinTileAlignment() const { return minTileAlignment; }
     virtual bool needWeightAndBiasOnDevice() const { return true; }
 
@@ -110,6 +137,8 @@ OIDN_NAMESPACE_BEGIN
     bool isManagedMemorySupported() const { return managedMemorySupported; }
     ExternalMemoryTypeFlags getExternalMemoryTypes() const { return externalMemoryTypes; }
     void trimScratch();
+
+    bool isProgressMonitorSupported() const { return progressMonitorSupported; }
 
     // Semaphore
     Ref<Semaphore> newExternalSemaphore(ExternalSemaphoreTypeFlags fdType, int fd);
@@ -152,19 +181,22 @@ OIDN_NAMESPACE_BEGIN
 
     std::vector<std::unique_ptr<Subdevice>> subdevices;
 
-    // Native tensor layout
-    DataType tensorDataType = DataType::Float32;
-    DataType weightDataType = DataType::Float32;
-    TensorLayout tensorLayout = TensorLayout::chw;
-    TensorLayout weightLayout = TensorLayout::oihw;
-    int tensorBlockC = 1;
+    // Native format of each supported weight precision. Every backend must fill in the float
+    // format; the quantized ones stay unsupported unless the backend fills them in too.
+    DeviceTensorTraits floatTensorTraits;
+    DeviceTensorTraits int8TensorTraits;
+
     int minTileAlignment = 1; // minimum spatial tile alignment in pixels
 
     bool systemMemorySupported  = false;
     bool managedMemorySupported = false;
     ExternalMemoryTypeFlags externalMemoryTypes;
 
+    bool textureSupported = false;
+
     ExternalSemaphoreTypeFlags externalSemaphoreTypes;
+
+    bool progressMonitorSupported = true;
 
     // State
     bool dirty = true;
@@ -197,6 +229,22 @@ OIDN_NAMESPACE_BEGIN
   public:
     virtual void setDepEvents(const sycl::event* events, int numEvents) = 0;
     virtual void getDoneEvent(sycl::event& event) = 0;
+  };
+
+  // D3D12 devices record the commands submitted between these calls into an application command list
+  class D3D12DeviceBase : public Device
+  {
+  public:
+    virtual void beginRecord(ID3D12GraphicsCommandList* commandList) = 0;
+    virtual void endRecord() = 0;
+  };
+
+  // Vulkan devices record the commands submitted between these calls into an application command buffer
+  class VulkanDeviceBase : public Device
+  {
+  public:
+    virtual void beginRecord(VkCommandBuffer_T* commandBuffer) = 0;
+    virtual void endRecord() = 0;
   };
 
 OIDN_NAMESPACE_END

@@ -20,14 +20,7 @@ endif()
 # Check the DPC++ compiler
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   include(CheckCXXCompilerFlag)
-  # Newer DPC++ compilers require C++17 or later with -fsycl, but the global
-  # CMAKE_CXX_STANDARD is 11; temporarily override it so the flag check compiles
-  # with -std=c++17 rather than -std=c++11.
-  set(_oidn_saved_cxx_standard ${CMAKE_CXX_STANDARD})
-  set(CMAKE_CXX_STANDARD 17)
   check_cxx_compiler_flag(-fsycl OIDN_DEVICE_SYCL_SUPPORTED)
-  set(CMAKE_CXX_STANDARD ${_oidn_saved_cxx_standard})
-  unset(_oidn_saved_cxx_standard)
   if(NOT OIDN_DEVICE_SYCL_SUPPORTED)
     message(FATAL_ERROR "Building with SYCL support requires oneAPI DPC++ Compiler as the C/C++ compiler")
   endif()
@@ -63,6 +56,8 @@ if(OIDN_DEVICE_SYCL_AOT)
 else()
   set(OIDN_SYCL_COMPILE_FLAGS -fsycl -fsycl-device-code-split=per_kernel)
   set(OIDN_SYCL_LINK_FLAGS ${OIDN_SYCL_COMPILE_FLAGS})
+  # Plain 2D image arguments: before Xe2, Level Zero counts the width of media block images in 4-byte units
+  list(APPEND OIDN_SYCL_LINK_FLAGS "SHELL:-Xs -vc-use-plain-2d-images")
 endif()
 
 # FIXME: multi_ptr specialization is deprecated
@@ -76,7 +71,7 @@ endif()
 
 set(OIDN_SYCL_SOURCES_COMMON
   sycl_common.h
-  sycl_conv.h
+  sycl_conv_block.h
   sycl_device.h
   sycl_device.cpp
   sycl_device_table.h
@@ -84,16 +79,20 @@ set(OIDN_SYCL_SOURCES_COMMON
   sycl_engine.cpp
   sycl_external_buffer.h
   sycl_external_buffer.cpp
-  sycl_input_process.h
-  sycl_output_process.h
+  sycl_external_semaphore.h
+  sycl_external_semaphore.cpp
+  sycl_input_embed.h
+  sycl_input_pyramid.h
+  sycl_output_filter.h
   sycl_module.cpp
   sycl_ops.h
+  sycl_texture.h
+  sycl_texture.cpp
 )
 
 set(OIDN_SYCL_SOURCES_ARCH
   sycl_ops_xe2.cpp
   sycl_ops_xehpg.cpp
-  sycl_ops_xelp.cpp
 )
 
 if(UNIX)
@@ -111,7 +110,6 @@ add_library(OpenImageDenoise_device_sycl SHARED
 
 set_target_properties(OpenImageDenoise_device_sycl PROPERTIES
   OUTPUT_NAME ${OIDN_LIBRARY_NAME}_device_sycl
-  CXX_STANDARD 17
 )
 if(OIDN_LIBRARY_VERSIONED)
   set_target_properties(OpenImageDenoise_device_sycl PROPERTIES VERSION ${PROJECT_VERSION})
@@ -125,16 +123,14 @@ oidn_install_module(OpenImageDenoise_device_sycl)
 if(OIDN_DEVICE_SYCL_AOT)
   target_compile_definitions(OpenImageDenoise_device_sycl PRIVATE OIDN_DEVICE_SYCL_AOT)
 
-  set(OIDN_SYCL_AOT_TARGETS_XELP tgllp,rkl,adl-s,adl-p,adl-n,dg1,mtl-u,mtl-h)
   set(OIDN_SYCL_AOT_TARGETS_XEHPG acm-g10,acm-g11,acm-g12,arl-h)
   set(OIDN_SYCL_AOT_TARGETS_XE2 lnl-m,bmg-g21-a0)
   if(UNIX)
-    set(OIDN_SYCL_AOT_TARGETS_XELP ${OIDN_SYCL_AOT_TARGETS_XELP},pvc-vg)
     set(OIDN_SYCL_AOT_TARGETS_XEHPC pvc-sdv,pvc)
   endif()
 
   set(OIDN_SYCL_AOT_TARGETS
-    ${OIDN_SYCL_AOT_TARGETS_XELP},${OIDN_SYCL_AOT_TARGETS_XEHPG},${OIDN_SYCL_AOT_TARGETS_XE2}
+    ${OIDN_SYCL_AOT_TARGETS_XEHPG},${OIDN_SYCL_AOT_TARGETS_XE2}
   )
   if(OIDN_SYCL_AOT_TARGETS_XEHPC)
     set(OIDN_SYCL_AOT_TARGETS ${OIDN_SYCL_AOT_TARGETS},${OIDN_SYCL_AOT_TARGETS_XEHPC})
@@ -149,13 +145,19 @@ if(OIDN_DEVICE_SYCL_AOT)
   endmacro()
 
   oidn_set_sycl_aot_options("${OIDN_SYCL_SOURCES_COMMON}" "-device ${OIDN_SYCL_AOT_TARGETS}")
-  oidn_set_sycl_aot_options(sycl_conv_xelp.cpp "-device ${OIDN_SYCL_AOT_TARGETS_XELP}")
-  oidn_set_sycl_aot_options(sycl_conv_xehpg.cpp
-    "-device ${OIDN_SYCL_AOT_TARGETS_XEHPG} -options '-doubleGRF'")
-  if(OIDN_SYCL_AOT_TARGETS_XEHPC)
-    oidn_set_sycl_aot_options(sycl_conv_xehpc.cpp "-device ${OIDN_SYCL_AOT_TARGETS_XEHPC}")
+  # Plain 2D image arguments: before Xe2, Level Zero counts the width of media block images in 4-byte units
+  set(_xehpg_options "-vc-use-plain-2d-images")
+  # Without sycl_ext_intel_maximum_registers, large GRF cannot be selected per ESIMD kernel ahead of time
+  get_filename_component(_dpcpp_compiler_dir ${CMAKE_CXX_COMPILER} PATH)
+  if(NOT EXISTS "${_dpcpp_compiler_dir}/../include/sycl/ext/intel/experimental/maximum_registers_properties.hpp")
+    set(_xehpg_options "-doubleGRF ${_xehpg_options}")
   endif()
-  oidn_set_sycl_aot_options(sycl_conv_xe2.cpp "-device ${OIDN_SYCL_AOT_TARGETS_XE2}")
+  oidn_set_sycl_aot_options(sycl_ops_xehpg.cpp
+    "-device ${OIDN_SYCL_AOT_TARGETS_XEHPG} -options '${_xehpg_options}'")
+  if(OIDN_SYCL_AOT_TARGETS_XEHPC)
+    oidn_set_sycl_aot_options(sycl_ops_xehpc.cpp "-device ${OIDN_SYCL_AOT_TARGETS_XEHPC}")
+  endif()
+  oidn_set_sycl_aot_options(sycl_ops_xe2.cpp "-device ${OIDN_SYCL_AOT_TARGETS_XE2}")
 endif()
 
 if(OIDN_DEVICE_SYCL_JIT_CACHE)

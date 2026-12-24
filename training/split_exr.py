@@ -48,7 +48,7 @@ def main():
 
     # Extract features
     FEATURES = {
-      'hdr' : [
+      'col' : [
                 ('R', 'G', 'B'),
                 ('Noisy Image.R', 'Noisy Image.G', 'Noisy Image.B'),
                 ('Beauty.R', 'Beauty.G', 'Beauty.B'),

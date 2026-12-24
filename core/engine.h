@@ -9,28 +9,25 @@
 #include "heap.h"
 #include "buffer.h"
 #include "image.h"
+#include "texture.h"
 #include "semaphore.h"
 #include "progress.h"
 
 OIDN_NAMESPACE_BEGIN
 
-  struct ConvDesc;
-  struct ConcatConvDesc;
-  struct PoolDesc;
-  struct UpsampleDesc;
-  struct InputProcessDesc;
-  struct OutputProcessDesc;
+  struct ConvBlockDesc;
+  struct InputEmbedDesc;
+  struct InputPyramidDesc;
+  struct OutputFilterDesc;
+  struct DisocclusionDesc;
 
-  class Conv;
-  enum class Fusion;
-  class ConcatConv;
-  class ConcatConv2;
-  class Pool;
-  class Upsample;
+  class ConvBlock;
   class Autoexposure;
   struct TransferFunction;
-  class InputProcess;
-  class OutputProcess;
+  class InputEmbed;
+  class InputPyramid;
+  class OutputFilter;
+  class Disocclusion;
   class ImageCopy;
 
   // Execution engine of a subdevice
@@ -54,12 +51,21 @@ OIDN_NAMESPACE_BEGIN
     virtual Ref<Buffer> newBuffer(const Ref<Arena>& arena, size_t byteSize, size_t byteOffset);
 
     virtual Ref<Buffer> newNativeBuffer(void* handle);
+    virtual Ref<Buffer> newNativeBuffer(void* handle, size_t byteSize);
 
     virtual Ref<Buffer> newExternalBuffer(ExternalMemoryTypeFlags fdType,
                                           int fd, size_t byteSize);
 
     virtual Ref<Buffer> newExternalBuffer(ExternalMemoryTypeFlags handleType,
                                           void* handle, const void* name, size_t byteSize);
+
+    // Texture
+    virtual Ref<Texture> newNativeTexture(void* handle, int C);
+    virtual Ref<Texture> newNativeTexture(void* viewHandle, void* imageHandle, int format,
+                                          size_t W, size_t H, int C);
+    virtual Ref<Texture> newExternalTexture(ExternalMemoryTypeFlags handleType, void* handle, const void* name,
+                                            TextureFormat format, size_t W, size_t H, int C);
+
     // Tensor
     virtual bool isSupported(const TensorDesc& desc) const;
     virtual Ref<Tensor> newTensor(const TensorDesc& desc, Storage storage = Storage::Device);
@@ -82,18 +88,12 @@ OIDN_NAMESPACE_BEGIN
                                       int numSemaphores);
 
     // Ops
-    virtual bool isConvSupported(Fusion fusion) const;
-    virtual bool isConcatConvSupported(Fusion fusion) const { return false; }
-    virtual bool isConcatConv2Supported(Fusion fusion) const { return false; }
-
-    virtual Ref<Conv> newConv(const ConvDesc& desc) = 0;
-    virtual Ref<ConcatConv> newConcatConv(const ConcatConvDesc& desc);
-    virtual Ref<ConcatConv2> newConcatConv2(const ConcatConvDesc& desc);
-    virtual Ref<Pool> newPool(const PoolDesc& desc) = 0;
-    virtual Ref<Upsample> newUpsample(const UpsampleDesc& desc) = 0;
+    virtual Ref<ConvBlock> newConvBlock(const ConvBlockDesc& desc);
     virtual Ref<Autoexposure> newAutoexposure(const ImageDesc& srcDesc) = 0;
-    virtual Ref<InputProcess> newInputProcess(const InputProcessDesc& desc) = 0;
-    virtual Ref<OutputProcess> newOutputProcess(const OutputProcessDesc& desc) = 0;
+    virtual Ref<InputEmbed> newInputEmbed(const InputEmbedDesc& desc) = 0;
+    virtual Ref<InputPyramid> newInputPyramid(const InputPyramidDesc& desc) = 0;
+    virtual Ref<OutputFilter> newOutputFilter(const OutputFilterDesc& desc) = 0;
+    virtual Ref<Disocclusion> newDisocclusion(const DisocclusionDesc& desc) = 0;
     virtual Ref<ImageCopy> newImageCopy() = 0;
 
     // Unified shared memory (USM)
@@ -101,6 +101,8 @@ OIDN_NAMESPACE_BEGIN
     virtual void usmFree(void* ptr, Storage storage);
     virtual void usmCopy(void* dstPtr, const void* srcPtr, size_t byteSize);
     virtual void submitUSMCopy(void* dstPtr, const void* srcPtr, size_t byteSize);
+    // Asynchronously fills a device memory region with a byte value (used to zero persistent state)
+    virtual void submitMemset(void* ptr, int value, size_t byteSize);
 
     // Enqueues a host function
     virtual void submitHostFunc(std::function<void()>&& f,

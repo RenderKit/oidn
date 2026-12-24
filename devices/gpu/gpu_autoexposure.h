@@ -122,6 +122,8 @@ OIDN_NAMESPACE_BEGIN
     const oidn_global int* counts;
     int size;
     oidn_global float* result;
+    // Temporal smoothing weight of the new value (1 = no smoothing), see Autoexposure::setSmoothing
+    float smoothingWeight;
 
     // Shared local memory
     struct Local
@@ -157,8 +159,17 @@ OIDN_NAMESPACE_BEGIN
 
       if (localID == 0)
       {
-        *result = (local->counts[0] > 0) ?
-                  (AutoexposureParams::key / math::exp2(local->sums[0] / float(local->counts[0]))) : 1.f;
+        // Fall back to the previous (persisted) exposure, or 1 when unsmoothed, if no valid estimate
+        // can be made (e.g. for a black image)
+        const float prev = (smoothingWeight < 1.f) ? *result : 1.f;
+        float value = (local->counts[0] > 0) ?
+                      (AutoexposureParams::key / math::exp2(local->sums[0] / float(local->counts[0]))) : prev;
+        if (!math::isfinite(value) || value <= 0.f)
+          value = prev;
+
+        // Smooth the brightness (inverse exposure) so near-black frames do not dominate the average
+        *result = (smoothingWeight >= 1.f) ? value
+                                           : 1.f / (smoothingWeight / value + (1.f - smoothingWeight) / prev);
       }
     }
   };
@@ -228,10 +239,11 @@ OIDN_NAMESPACE_BEGIN
       reduce.counts = counts;
 
       GPUAutoexposureReduceFinalKernel<groupSize> reduceFinal;
-      reduceFinal.sums   = sums;
-      reduceFinal.counts = counts;
-      reduceFinal.size   = numGroups;
-      reduceFinal.result = getDstPtr();
+      reduceFinal.sums            = sums;
+      reduceFinal.counts          = counts;
+      reduceFinal.size            = numGroups;
+      reduceFinal.result          = getDstPtr();
+      reduceFinal.smoothingWeight = smoothingWeight;
 
     #if defined(OIDN_COMPILE_METAL)
       engine->submitKernel(WorkDim<2>(numBinsH, numBinsW), WorkDim<2>(maxBinSize, maxBinSize), downsample,

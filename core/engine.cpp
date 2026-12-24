@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "engine.h"
-#include "conv.h"
+#include "conv_block.h"
 
 OIDN_NAMESPACE_BEGIN
 
@@ -45,6 +45,12 @@ OIDN_NAMESPACE_BEGIN
       "creating a shared buffer from a native handle is not supported by the device");
   }
 
+  Ref<Buffer> Engine::newNativeBuffer(void* handle, size_t byteSize)
+  {
+    throw Exception(Error::InvalidOperation,
+      "creating a shared buffer from a native handle and size is not supported by the device");
+  }
+
   Ref<Buffer> Engine::newExternalBuffer(ExternalMemoryTypeFlags fdType,
                                         int fd, size_t byteSize)
   {
@@ -57,6 +63,24 @@ OIDN_NAMESPACE_BEGIN
   {
     throw Exception(Error::InvalidOperation,
       "creating a shared buffer from a Win32 handle is not supported by the device");
+  }
+
+  Ref<Texture> Engine::newNativeTexture(void* handle, int C)
+  {
+    throw std::logic_error("textures are not implemented by the engine");
+  }
+
+  Ref<Texture> Engine::newNativeTexture(void* viewHandle, void* imageHandle, int format,
+                                        size_t W, size_t H, int C)
+  {
+    throw std::logic_error("textures from image views are not implemented by the engine");
+  }
+
+  Ref<Texture> Engine::newExternalTexture(ExternalMemoryTypeFlags handleType, void* handle, const void* name,
+                                          TextureFormat format, size_t W, size_t H, int C)
+  {
+    throw Exception(Error::InvalidOperation,
+      "creating a shared texture from a Win32 handle is not supported by the device");
   }
 
   Ref<Semaphore> Engine::newExternalSemaphore(ExternalSemaphoreTypeFlags fdType,
@@ -114,19 +138,9 @@ OIDN_NAMESPACE_BEGIN
     return makeRef<DeviceTensor>(buffer, desc, byteOffset);
   }
 
-  bool Engine::isConvSupported(Fusion fusion) const
+  Ref<ConvBlock> Engine::newConvBlock(const ConvBlockDesc& desc)
   {
-    return fusion == Fusion::None;
-  }
-
-  Ref<ConcatConv> Engine::newConcatConv(const ConcatConvDesc& desc)
-  {
-    throw std::logic_error("concat+conv operation is not implemented");
-  }
-
-  Ref<ConcatConv2> Engine::newConcatConv2(const ConcatConvDesc& desc)
-  {
-    throw std::logic_error("concat+conv operation is not implemented");
+    throw std::logic_error("convolution block operation is not implemented");
   }
 
   void* Engine::usmAlloc(size_t byteSize, Storage storage)
@@ -147,6 +161,11 @@ OIDN_NAMESPACE_BEGIN
   void Engine::submitUSMCopy(void* dstPtr, const void* srcPtr, size_t byteSize)
   {
     throw std::logic_error("USM is not supported by the device");
+  }
+
+  void Engine::submitMemset(void* ptr, int value, size_t byteSize)
+  {
+    throw std::logic_error("device memset is not supported by the device");
   }
 
   int Engine::getMaxWorkGroupSize() const
