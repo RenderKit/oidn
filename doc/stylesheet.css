@@ -243,9 +243,7 @@ br { clear:both; }
 
 .title
 {
-  border: 0; padding: 0; margin: 0;
-  margin-top: 40px;
-  margin-bottom: 60px;
+  margin: 24px 0 36px;
 }
 
 .title h1 {
@@ -266,6 +264,51 @@ br { clear:both; }
   border: 0;
 }
 
+.release-announcement {
+  display: block;
+  width: fit-content;
+  margin: 24px auto 0;
+  padding: 12px 20px;
+  border: 1px solid #9fccee;
+  border-radius: 5px;
+  background: #e1f2ff;
+  color: #143553;
+  font-size: 20px;
+  text-align: center;
+  text-wrap: balance;
+  text-decoration: none;
+}
+
+.release-badge {
+  margin-right: 6px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  background: #0068b5;
+  color: #fff;
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  vertical-align: 2px;
+}
+
+.release-link {
+  color: #005a9d;
+  font-weight: bold;
+}
+
+.release-announcement:hover .release-link,
+.release-announcement:focus .release-link {
+  text-decoration: underline;
+}
+
+@media (max-width: 540px) {
+  /* Leave room for the fixed header when its title and menu wrap. */
+  .title { margin: 96px 12px 28px; }
+  .title h1 { font-size: 36px; }
+  .title h2 { font-size: 20px; }
+  .release-announcement { font-size: 18px; padding: 10px 12px; }
+}
 
 div.feature {
     display:inline-block;
@@ -363,7 +406,6 @@ div.feature h2 {
 }
 
 .teaser-img {
-  margin-top: 60px;
   margin-bottom: 60px;
 }
 
