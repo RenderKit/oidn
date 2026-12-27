@@ -6,6 +6,18 @@ Version History
 -   Added the `OIDN_DEVICE_CPU_AMX` environment variable, which can be set to 0
     to disable Intel AMX support on CPU devices (e.g. for higher precision at
     the cost of performance)
+-   Added AMD CDNA 4 (gfx950, Instinct MI350) support to the HIP device. The
+    RDNA kernels stay in the same library. gfx950 convolution is compiled as
+    its own translation unit because CDNA MFMA kernels are wave64 and cannot
+    share a fat binary with the RDNA WMMA kernels. Disable with
+    `-DOIDN_HIP_GFX950=OFF`. ROCm versions that do not accept
+    `--offload-arch=gfx950` skip these kernels
+-   Added AMD CDNA 2 (gfx90a, Instinct MI200 series) and CDNA 3 (gfx942,
+    Instinct MI300 series) support to the HIP device, using the same MFMA
+    convolution kernels as gfx950
+-   Fixed incorrect and nondeterministic output of the HIP device on AMD RDNA 3
+    and RDNA 3.5 GPUs, caused by a synchronization bug in the bundled Composable
+    Kernel, which was updated to rocm-7.2.4
 
 ### Changes in v2.5.1:
 

@@ -103,8 +103,21 @@ OIDN_NAMESPACE_BEGIN
         name == "gfx1150" || name == "gfx1151" || name == "gfx1152" ||
         name == "gfx1200" || name == "gfx1201")
       return HIPArch::WMMA;
-    else
-      return HIPArch::Unknown;
+    // Instinct MI200, MI300, MI350. gcnArchName may carry target features
+    // (e.g. "gfx950:sramecc+:xnack-"), which getArchName strips.
+  #if defined(OIDN_HIP_GFX90A)
+    if (name == "gfx90a")
+      return HIPArch::MFMA;
+  #endif
+  #if defined(OIDN_HIP_GFX942)
+    if (name == "gfx942")
+      return HIPArch::MFMA;
+  #endif
+  #if defined(OIDN_HIP_GFX950)
+    if (name == "gfx950")
+      return HIPArch::MFMA;
+  #endif
+    return HIPArch::Unknown;
   }
 
   bool HIPDevice::isSupported(int deviceID)
@@ -187,7 +200,12 @@ OIDN_NAMESPACE_BEGIN
     weightDataType = DataType::Float16;
     tensorLayout   = TensorLayout::hwc;
     weightLayout   = TensorLayout::ohwi;
-    tensorBlockC   = (arch == HIPArch::DL) ? 32 : 8;
+    // MFMA conv uses AK1=16, so channels must be a multiple of 16.
+    // 32 is already handled by HIPEngine::newInputProcess (8 and 32 only).
+    if (arch == HIPArch::DL || arch == HIPArch::MFMA)
+      tensorBlockC = 32;
+    else
+      tensorBlockC = 8;
 
     managedMemorySupported = prop.managedMemory;
 
