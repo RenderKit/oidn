@@ -106,6 +106,18 @@ on Windows. For the other dependencies please download the necessary packages
 or installers and follow the included instructions.
 
 
+Compiling for arm64 iOS Simulator
+---------------------------------
+
+Use Xcode and a oneTBB build for arm64 iOS Simulator. Pass the simulator SDK
+explicitly when configuring the CPU device:
+
+    cmake -S . -B build-simulator -D CMAKE_SYSTEM_NAME=iOS \
+      -D CMAKE_OSX_SYSROOT=iphonesimulator -D CMAKE_OSX_ARCHITECTURES=arm64 \
+      -D CMAKE_BUILD_TYPE=Release -D OIDN_STATIC_LIB=ON \
+      -D TBB_DIR=/path/to/simulator-tbb/lib/cmake/TBB
+    cmake --build build-simulator
+
 Compiling on Linux/macOS
 ------------------------
 

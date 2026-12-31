@@ -97,6 +97,14 @@ macro(ispc_compile)
     if(APPLE AND ISPC_VERSION VERSION_LESS "1.16.0")
       set(ISPC_TARGET_OS "--target-os=ios")
     endif()
+
+    if(IOS AND OIDN_APPLE_SDK STREQUAL "iphonesimulator")
+      # ISPC has no simulator target. Let the configured Apple compiler emit
+      # simulator objects from iOS bitcode.
+      set(ISPC_TARGET_OS "--target-os=ios")
+      set(ISPC_TARGET_EXT ".bc")
+      list(APPEND ISPC_ADDITIONAL_ARGS --emit-llvm)
+    endif()
   endif()
 
   set(ISPC_TARGET_DIR ${CMAKE_CURRENT_BINARY_DIR})
@@ -194,6 +202,13 @@ macro(ispc_compile)
       DEPENDS ${input} ${deps}
       COMMENT "Building ISPC object ${output_rel}"
     )
+
+    if(ISPC_TARGET_EXT STREQUAL ".bc")
+      # Clang does not emit C++ dependency files for LLVM bitcode.
+      set_source_files_properties(${results} PROPERTIES
+        LANGUAGE CXX
+        COMPILE_OPTIONS "-x;ir;-Wno-override-module;-Wno-unused-command-line-argument")
+    endif()
 
     list(APPEND ISPC_OBJECTS ${results})
   endforeach()
